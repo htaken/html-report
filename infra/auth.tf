@@ -7,8 +7,27 @@ locals {
   cognito_origin        = "https://${local.cognito_domain}"
 }
 
+# ログインのコードを SES から送る場合だけ作る、送信元アドレスの登録。
+# 作成すると AWS から確認のメールが届く。そのリンクを開くまで、Cognito はこのアドレスを送信元として受け付けない。
+resource "aws_sesv2_email_identity" "cognito" {
+  count = var.ses_from_email != "" ? 1 : 0
+
+  email_identity = var.ses_from_email
+}
+
 resource "aws_cognito_user_pool" "owner" {
   name = var.name
+
+  # ses_from_email が空なら、このブロックを作らず、Cognito の既定の送信（1 日の通数に上限がある）を使う。
+  dynamic "email_configuration" {
+    for_each = var.ses_from_email != "" ? [1] : []
+
+    content {
+      email_sending_account = "DEVELOPER"
+      source_arn            = aws_sesv2_email_identity.cognito[0].arn
+      from_email_address    = var.ses_from_email
+    }
+  }
 
   # パスキーとメールのコードでのログインは、Essentials 以上で使える。
   user_pool_tier = "ESSENTIALS"

@@ -17,7 +17,12 @@ skill の実体はこのリポジトリに置き、両方のエージェント�
 | `skills/html-report/references/` | `components.md`（部品の HTML）、`upstream/`（無改変の複製） |
 | `rules/html-report.md` | 「結論が3行を超える報告は HTML にする」ルールの正本 |
 | `install.sh` | リンクを張り、Codex の `AGENTS.md` にルールを書き込む |
-| `test/` | 検査と公開コマンドのテスト |
+| `web/` | 一覧と、ページを枠の中で開く閲覧画面 |
+| `functions/auth`、`functions/api` | ログインして署名付き Cookie を発行する Lambda、既読とピンを保存する Lambda |
+| `infra/` | AWS の構成を作る Terraform。手順は `infra/README.md` |
+| `scripts/dev-server.mjs` | AWS なしで、一覧と閲覧の画面を手元で動かすサーバー |
+| `docs/architecture.md` | 全体の構成、要求の流れ、判断の理由。コードを読む前の地図 |
+| `test/` | 各部品のテスト |
 
 ## 導入
 
@@ -46,13 +51,22 @@ html-report new-page /tmp/report.html --title "題"   # 本文だけのひな形
 html-report check /tmp/report.html                   # 公開される形に組み立てて検査する。NG があれば終了コード 1
 html-report publish /tmp/report.html                 # 検査してから公開する
 html-report build /tmp/report.html /tmp/full.html    # 公開せずに 1 枚の HTML に書き出す
+html-report sync                                     # ローカルにだけあるページを S3 へ送る
 html-report where                                    # 公開先を表示する
 ```
 
 エージェントが読み書きするのは本文ファイルだけで、スタイル（`brief.css`、`report.css`）と返事欄のスクリプトは検査と公開の時点で付く。
 
-公開先は、今はローカルのフォルダ（既定は `~/html-report-pages`）。
-変えるときは `~/.config/html-report/config.json` に `{"localDir": "~/別の場所"}` を書くか、環境変数 `HTML_REPORT_DIR` を指定する。
+公開先は `~/.config/html-report/config.json` の `target` で決まる。
+
+- `local`（設定がないときの既定）: ローカルのフォルダ（既定は `~/html-report-pages`）に置く。場所は `localDir` か環境変数 `HTML_REPORT_DIR` で変えられる。
+- `s3`: AWS に置き、CloudFront の閲覧画面の URL を返す。設定は `infra/README.md` の手順 4 で書き出す。S3 へ送れないときはローカルに置き、`html-report sync` であとから送れる。
+
+AWS なしで一覧と閲覧の画面を試すには、手元のサーバーを動かす。
+
+```sh
+node scripts/dev-server.mjs   # http://127.0.0.1:8787/
+```
 
 ## テスト
 
@@ -62,7 +76,9 @@ node --test
 
 ## 段階
 
-1. skill、rule、ひな形、検査、リンク。公開先はローカルのファイル（このリポジトリの現在の状態）。
-2. Terraform で S3、CloudFront、Cognito、認証用の Lambda を作り、公開先を S3 に切り替える。
-3. DynamoDB と API 用の Lambda で、既読とピンを端末間で同期する。
-4. インボックスと、必要になっていれば行数を検査する Stop hook。
+| 段階 | 内容 | 状態 |
+|---|---|---|
+| 1 | skill、rule、ひな形、検査、リンク。公開先はローカル | 実装済み。導入済み |
+| 2 | Terraform で S3、CloudFront、Cognito、認証用の Lambda。公開先を S3 に切り替える | 実装済み。`terraform apply` は未実行 |
+| 3 | DynamoDB と API 用の Lambda で、既読とピンを端末間で同期する | 実装済み。`terraform apply` は未実行 |
+| 4 | インボックスと、必要になっていれば行数を検査する Stop hook | 未着手 |

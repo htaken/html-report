@@ -31,6 +31,16 @@ variable "owner_email" {
   }
 }
 
+variable "ses_from_email" {
+  description = <<-EOT
+    ログインのコードを Amazon SES から送るときの、送信元のメールアドレス。空なら Cognito の既定の送信を使う。
+    AWS のドキュメントは「メールのコードでのログインには SES の設定が要る」と書いている。
+    既定の送信で apply が失敗する、またはコードが届かない場合に、owner_email と同じアドレスを入れる（README.md 参照）。
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "cognito_domain_prefix" {
   description = "Cognito のログイン画面のドメインの先頭部分。リージョンの中で一意にする。空なら <name>-<アカウントID> を使う。"
   type        = string

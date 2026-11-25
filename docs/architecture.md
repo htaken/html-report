@@ -1,0 +1,127 @@
+# 構成
+
+コードを読むための地図。何がどこにあり、要求がどう流れ、なぜその作りにしたかを書く。
+
+## 全体
+
+```
+Mac（Claude Code / Codex）                         AWS
+┌──────────────────────────┐
+│ html-report publish      │── PUT（IAM 認証）───────────────┐
+│  検査 → 組み立て → 送信  │                                 ▼
+└──────────────────────────┘                      ┌──────────────────┐
+                                                   │ S3（非公開）     │
+Mac / スマホのブラウザ                             │  index.html app/ │
+┌──────────────┐   HTTPS   ┌──────────────────┐    │  public/         │
+│ 一覧と閲覧   │──────────▶│ CloudFront       │───▶│  data/list.json  │
+│ （web/）     │           │  Cookie の署名を │ OAC│  pages/<案件>/   │
+│  ┌────────┐  │           │  検証            │    └──────────────────┘
+│  │ ページ │  │           │                  │───▶ Lambda auth ──▶ Cognito
+│  │（枠）  │  │           │                  │ OAC    └─▶ Parameter Store（秘密鍵、設定）
+│  └────────┘  │           │                  │───▶ Lambda api ───▶ DynamoDB
+└──────────────┘           └──────────────────┘ OAC
+```
+
+## 読む順番
+
+| 順 | 場所 | 内容 |
+|---|---|---|
+| 1 | `skills/html-report/SKILL.md` | エージェントが従う手順。この仕組みの入口 |
+| 2 | `skills/html-report/scripts/` | `cli.mjs` から `new-page.mjs`（ひな形と組み立て）、`check.mjs` と `check-report.mjs`（検査）、`publish.mjs`（公開） |
+| 3 | `web/app/app.js` | 一覧と閲覧の画面。約 300 行で、通信、状態、表示、ページからの依頼の順に並ぶ |
+| 4 | `functions/auth/` | `handler.mjs`（ログインの流れ）、`cookies.mjs`（署名付き Cookie）、`state.mjs`（OAuth の state） |
+| 5 | `functions/api/handler.mjs` | 既読とピンの保存 |
+| 6 | `infra/` | `cdn.tf` が中心。`README.md` に作る手順と、依存の循環を避けた箇所の説明がある |
+| 7 | `test/` | 各部品の振る舞いを、偽の依存（fetch、AWS CLI、DynamoDB）を渡して確かめている |
+
+`scripts/dev-server.mjs` を動かすと、AWS なしで 3 と 5 を手元で試せる。
+
+## 3 つの流れ
+
+### 公開
+
+1. エージェントが `html-report new-page` で本文だけのファイルを作り、内容を書く。
+2. `html-report publish` が、本文にスタイルとスクリプトを付けて 1 枚の HTML に組み立て（`new-page.mjs` の `assemble`）、検査する。NG があれば送らない。
+3. `aws s3 cp` で `pages/<案件>/<日付>-<名前>.html` に置く。
+4. `data/list.json` を読み、1 行足して書き戻す。同じ Mac の上での同時公開は `mkdir` の鍵で順番にする。
+5. 閲覧画面の URL（`https://<ドメイン>/#/<案件>/<日付>-<名前>`）を出力する。
+
+S3 へ送れないとき（AWS のセッション切れなど）は、ローカルの `~/html-report-pages` に置いて理由を出力する。`html-report sync` であとから送れる。
+
+### 閲覧
+
+1. ブラウザが `/` を開く。CloudFront が Cookie の署名を検証し、S3 の `index.html` を返す。
+2. `app.js` が `/data/list.json` と `/api/state` を読み、一覧を描く。
+3. ページを選ぶと URL が `#/<案件>/<名前>` になり、`app.js` が枠（iframe）に `/pages/<案件>/<名前>.html` を読み込む。同時に `/api/read` で既読にする。
+4. ページは sandbox 付きの CSP で返るので、枠の中のスクリプトは別のオリジンとして動く。
+5. ページ内の外部リンクと「返事をコピー」は、ページが `postMessage` で閲覧画面に頼み、閲覧画面が画面下の帯に出す。利用者が帯のボタンを押したときに実行される。
+
+チャットに貼られた URL が `/pages/...` の形でも、CloudFront Functions（`infra/edge/page-redirect.js`）が閲覧画面の URL へ送る。
+
+### ログイン
+
+1. Cookie がない要求に、CloudFront が 403 を返す。本文は `public/login-required.html` に差し替わる。
+2. そのページのスクリプトが、開こうとした場所を `next` に付けて `/auth/login` へ送る。
+3. `Lambda auth` が、PKCE の verifier を Cookie に置き、署名した `state`（`next` を含む）を付けて Cognito のログイン画面へ送る。
+4. 利用者が、メールのコードかパスキーでログインする。
+5. Cognito が `/auth/callback` へ戻す。`Lambda auth` が `state` を検証し、認可コードをトークンに交換し、メールアドレスが本人のものかを確かめる。
+6. Parameter Store の秘密鍵で署名した Cookie を 3 つ発行し（30 日）、`next` へ送る。
+7. 以後は CloudFront が、キーグループの公開鍵で Cookie を検証する。Lambda は呼ばれない。
+
+## 何を信頼し、何を信頼しないか
+
+報告のページは AI が生成する。指示の埋め込まれた資料を読んだエージェントが、内容を外へ送るスクリプトをページに書く可能性がある。そこで、ページは信頼しない前提で開く。
+
+| 経路 | 閉じ方 | 場所 |
+|---|---|---|
+| ページから `fetch` や画像の読み込みで外へ送る | CSP の `connect-src 'none'`、`img-src data:` など | `infra/cdn.tf` の `page_csp` |
+| ページから自サイトの API や Cookie を使う | CSP の `sandbox`（別のオリジンになる）、Cookie の `HttpOnly` | 同上、`functions/auth/cookies.mjs` |
+| ページごと外部の URL へ移動して、URL に載せて送る | ページを枠の中でだけ表示し、枠の移動先を `frame-src 'self'` に限る | `infra/edge/page-redirect.js`、`shell_csp` |
+| ページから新しいタブを開いて送る | `sandbox` に `allow-popups` を付けない。外部リンクは閲覧画面が利用者に確認してから開く | `web/app/app.js` の `message` の処理 |
+| 公開する HTML に外部のスクリプトや画像を入れる | 公開前の検査で NG にする | `skills/html-report/scripts/check-report.mjs` |
+
+閉じていないもの:
+
+- 利用者が帯の「開く」を押せば、ページが指定した外部の URL が開く。URL は帯に全文を表示するので、押す前に確かめられる。
+- Terraform の state には署名用の秘密鍵が入る。state のバケットを読める人は Cookie を作れる。
+- 利用者の端末そのものが乗っ取られた場合は対象外。
+
+## 判断と理由
+
+| 判断 | 理由 |
+|---|---|
+| エージェントは本文だけを書き、スタイルは公開時に付ける | 完成形は約 28 KB、本文は約 5 KB。報告のたびに CSS がモデルの入力を通るのを避ける |
+| `create-html` の検査は改変せずに複製し、足す検査は別ファイルにする | 元のリポジトリの更新を、ファイルの置き換えで取り込める |
+| CloudFront のディストリビューションを 1 つにする | 独自ドメインなしで動かすため。ドメインの分離の代わりに `sandbox` と枠で隔てる |
+| Lambda の設定の一部を Parameter Store から読む | CloudFront、Function URL、Lambda の依存の循環を避ける（`infra/README.md`） |
+| 署名付き Cookie を `node:crypto` で作る | Lambda の実行環境にない SDK のパッケージを zip に入れずに済む |
+| S3 への操作は AWS CLI を呼ぶ | リポジトリに npm の依存を持ち込まない。認証は設定済みのプロファイルをそのまま使う |
+| S3 へ送れなければローカルに置く | 夜間に動くエージェントの報告を、認証の期限切れで失わない |
+| Lambda は 403 を返さない | CloudFront が 403 をログインの案内に差し替えるので、拒否の理由が見えなくなる |
+| S3 に `ListBucket` を許可する | 存在しないページが 403 の代わりに 404 で返り、ログインの案内と区別できる |
+
+## html-share との違い
+
+元にした [minorun365/html-share](https://github.com/minorun365/html-share) は、閲覧用と管理用でドメインを分け、CDK で作る。こちらは次の点が違う。
+
+| 項目 | html-share | html-report |
+|---|---|---|
+| IaC | CDK | Terraform |
+| ドメイン | 独自ドメイン 2 つと ACM の証明書 | CloudFront の既定のドメイン 1 つ |
+| ページの隔離 | 別ドメイン + `sandbox` | 同じドメイン + `sandbox` + 枠の中でだけ表示 |
+| 他人への共有 | 署名付き URL | なし |
+| インボックス、スマホでの承認 | あり | なし |
+| 既読などの保存 | 設定を 1 件にまとめて保存 | 既読とピンを 1 件ずつ保存 |
+
+## まだ確かめていないこと
+
+`terraform apply` を実行していないので、AWS の上での動きは確かめていない。確かめたのは、`terraform validate`、単体テスト、手元のサーバーでの画面の動きまで。最初の apply で確かめる点を、起きたときの対処と一緒に並べる。
+
+| 確かめる点 | 違っていた場合の対処 |
+|---|---|
+| メールのコードが、Cognito の既定の送信で届くか | `infra/README.md` の「メールのコードが使えないとき」で SES に切り替える |
+| CloudFront の既定のドメインで、署名付き Cookie が働くか | 働かない場合は独自ドメインが要る。`aliases` と ACM の証明書を足す |
+| 403 の差し替えのページに、どの応答ヘッダーのポリシーが付くか | `/pages/*` で 403 になったときにスクリプトが動かなければ、案内のページのリンクを押してログインする |
+| 2 回目の apply で、パスキーの設定が通るか | 通らない場合は `passkey_enabled` を `false` に戻す。メールのコードだけで使える |
+| 枠の中のページの要求に Cookie が付くか | 付かない場合は、枠を使わずタブで直接開く形に戻す（`page-redirect.js` の関連付けを外す） |
+| Safari で、帯の「コピー」と外部リンクが動くか | 手元の確認は Chrome だけ。動かない場合は `web/app/app.js` を直す |

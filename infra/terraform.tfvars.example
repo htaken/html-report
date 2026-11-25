@@ -4,5 +4,8 @@
 # このサイトを開ける本人のメールアドレス。ログインのコードがここに届く。
 owner_email = "you@example.com"
 
-# 1 回目の apply は false のまま。2 回目の apply の前に true にする（README.md の手順 5）。
+# 1 回目の apply は false のまま。2 回目の apply の前に true にする（README.md の手順 6）。
 passkey_enabled = false
+
+# メールのコードが届かないときだけ使う（README.md の「メールのコードが使えないとき」）。
+# ses_from_email = "you@example.com"

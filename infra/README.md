@@ -48,6 +48,30 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
    ```
    次のログインのあと、パスキーの登録ページへ進む。
 
+## メールのコードが使えないとき
+
+AWS のドキュメントには、メールのコードでのログインに Amazon SES の設定が要ると書かれている
+（[Email settings](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html) の表の注: "Requires Essentials feature plan or higher and Amazon SES email configuration."）。
+一方、この構成の元にした minorun365/html-share は SES を設定していない。どちらが実際の動きかは、apply していないので確かめられていない。
+
+手順 3 の apply がメールの設定を理由に失敗する場合、または手順 5 でコードが届かない場合は、SES から送る設定に切り替える。
+
+1. `terraform.tfvars` に、`owner_email` と同じアドレスを足す。
+   ```hcl
+   ses_from_email = "you@example.com"
+   ```
+2. 送信元アドレスの登録だけを先に作る。
+   ```sh
+   terraform apply -target=aws_sesv2_email_identity.cognito
+   ```
+3. AWS から届く確認のメールのリンクを開く。
+4. 残りを作る。
+   ```sh
+   terraform apply
+   ```
+
+SES は、利用開始の申請をするまで、確認済みのアドレスにしか送れない。送信元と宛先を同じアドレスにしておけば、申請なしで届く。
+
 ## 2 回に分けて apply する理由
 
 パスキーの RP ID（どのドメインのパスキーか）には、Cognito のログイン画面のドメインを指定する。
@@ -89,7 +113,7 @@ terraform destroy
 |---|---|
 | ログインしても、ログインの案内に戻る | `auth` の Lambda が 403 を返していないか。CloudFront は 403 をすべて案内のページに差し替える。`aws logs tail /aws/lambda/html-report-auth --profile study` でログを見る |
 | ログインの画面で「redirect_mismatch」と出る | `aws_cognito_user_pool_client.site` の `callback_urls` と、`terraform output site_url` のドメインが一致しているか |
-| メールのコードが届かない | Cognito の既定のメール送信は 1 日 50 通まで。迷惑メールのフォルダも確かめる |
+| メールのコードが届かない | 迷惑メールのフォルダを確かめる。届かなければ、上の「メールのコードが使えないとき」で SES に切り替える |
 | ページが「見つかりません」になる | `aws s3 ls s3://$(terraform output -raw bucket)/pages/ --recursive --profile study` で、ページが置かれているか |
 | 既読が端末間で同期されない | 一覧の上に注意書きが出ていれば、`/api/state` が失敗している。`aws logs tail /aws/lambda/html-report-api --profile study` でログを見る |
 
