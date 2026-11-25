@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>ログアウトしました</title>
+<link rel="stylesheet" href="/public/plain.css">
+</head>
+<body>
+<!-- /auth/logout のあと、Cognito がここへ戻す（infra/auth.tf の logout_urls）。 -->
+<main class="plain">
+  <h1>ログアウトしました</h1>
+  <p><a class="primary" href="/auth/login">もう一度ログインする</a></p>
+</main>
+</body>
+</html>

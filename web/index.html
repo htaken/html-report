@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>HTML 報告</title>
+<link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+<!-- 一覧。案件ごとに、新しい順でページを並べる。 -->
+<div id="list-view">
+  <header class="top">
+    <h1>HTML 報告</h1>
+    <div class="top-actions">
+      <label class="toggle" for="unread-only"><input type="checkbox" id="unread-only"> 未読だけ</label>
+      <a class="quiet" href="/auth/logout">ログアウト</a>
+    </div>
+  </header>
+  <p id="status" class="status" role="status" hidden></p>
+  <main id="projects" aria-live="polite"></main>
+</div>
+
+<!-- 閲覧。ページは枠（iframe）の中で開く。ページ内のスクリプトは一覧側の Cookie や API に触れない。 -->
+<div id="viewer" hidden>
+  <header class="viewer-bar">
+    <a class="back" href="#/">一覧</a>
+    <span id="viewer-title" class="viewer-title"></span>
+    <button type="button" id="viewer-unread" class="quiet-button">未読に戻す</button>
+  </header>
+  <iframe id="frame" title="報告の本文"></iframe>
+  <!-- ページから届いた依頼（外部リンクを開く、返事をコピーする）を、利用者の操作で実行するための帯。 -->
+  <div id="notice" class="notice" hidden>
+    <p id="notice-text"></p>
+    <div class="notice-actions">
+      <a id="notice-open" class="primary" target="_blank" rel="noopener noreferrer" hidden>開く</a>
+      <button type="button" id="notice-copy" class="primary" hidden>コピー</button>
+      <button type="button" id="notice-close" class="quiet-button">閉じる</button>
+    </div>
+  </div>
+</div>
+<script src="/app/app.js" defer></script>
+</body>
+</html>

@@ -1,3 +1,19 @@
+// 共有サイトでは、ページは一覧の画面の枠（iframe）の中で、sandbox 付きの CSP で開かれる。
+// その中からは新しいタブを開けないので、外部リンクは一覧の画面に開いてもらう（web/app/app.js が受け取る）。
+// ファイルとして直接開いたときは枠の中ではないので、リンクは通常どおり動く。
+(function () {
+  var framed = window.parent !== window;
+  if (!framed) return;
+  document.addEventListener('click', function (event) {
+    var link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link || !/^https?:$/.test(link.protocol)) return;
+    // ページ内の移動（#s1 など）はそのまま動かす。
+    if (link.hash && link.href.split('#')[0] === location.href.split('#')[0]) return;
+    event.preventDefault();
+    window.parent.postMessage({ source: 'html-report', type: 'open', url: link.href }, '*');
+  });
+})();
+
 // 判断ブロック（fieldset.decide）の選択とコメントから、チャットに貼る返事を作る。
 // 推奨から変えた項目と、コメントを書いた項目だけを 1 行ずつ出す。何も変えていなければ「すべて推奨のとおり」と出す。
 // 入力の途中経過は、このページ専用のキーで localStorage に残す。保存できない環境でも表示は変わらない。
@@ -74,6 +90,12 @@
 
   btn.addEventListener('click', function () {
     function fallback() {
+      // 枠の中ではクリップボードに書けないことがあるので、一覧の画面にコピーを頼む。
+      if (window.parent !== window) {
+        window.parent.postMessage({ source: 'html-report', type: 'copy', text: out.value }, '*');
+        if (status) status.textContent = '画面の下に出た「コピー」を押してください。';
+        return;
+      }
       out.focus();
       out.select();
       if (status) status.textContent = '自動でコピーできませんでした。選択した文面をコピーしてください。';

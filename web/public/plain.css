@@ -1,0 +1,16 @@
+/* ログイン前に表示する 2 ページ用。/app/ はログイン後にしか読めないので、ここに単独で置く。 */
+:root { color-scheme: light; }
+body {
+  margin: 0;
+  background: #f1fafc;
+  color: #24343e;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.plain { max-width: 32em; margin: 0 auto; padding: calc(48px + env(safe-area-inset-top, 0px)) 20px 48px; }
+.plain h1 { font-size: 18px; margin: 0 0 12px; }
+.plain p { margin: 0 0 16px; color: #3b4c57; }
+.primary { display: inline-block; font-weight: 700; color: #fff; background: #0284c7; border-radius: 10px; padding: 8px 18px; text-decoration: none; }
+.primary:hover { background: #0369a1; }
+.primary:focus-visible { outline: 3px solid rgba(240, 178, 31, .7); outline-offset: 2px; }
