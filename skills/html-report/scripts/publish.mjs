@@ -43,10 +43,21 @@ export function loadConfig() {
   return config;
 }
 
-/** URL とファイル名に使う名前。英小文字、数字、ハイフンだけにする。 */
-export function slugify(text, fallback) {
-  const s = text.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+// 閲覧画面（web/app/app.js の ROUTE）と API（functions/api/handler.mjs の PAGE_PATH）が受け付ける長さ。
+// ページ名は「日付（10 文字）-名前」で 120 文字までなので、名前は 109 文字まで。
+const MAX_PROJECT = 80;
+const MAX_NAME = 109;
+
+/** URL とファイル名に使う名前。英小文字、数字、ハイフンだけにし、max 文字で切る。 */
+export function slugify(text, fallback, max = MAX_PROJECT) {
+  const s = text.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, max).replace(/-+$/, '');
   return s || fallback;
+}
+
+/** <title> から取り出した題の文字参照を、元の文字に戻す。一覧は題を文字としてそのまま表示するため。 */
+export function decodeEntities(text) {
+  return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 }
 
 /** 案件の名前。指定がなければ、作業中の git リポジトリ名、それもなければ作業フォルダ名。 */
@@ -186,10 +197,10 @@ function putS3(config, entry, source, run) {
 export function publishFile(file, { project, slug, now = new Date(), cwd = process.cwd(), config = loadConfig(), run = runAws } = {}) {
   // 本文ファイルは、スタイルとスクリプトを付けた 1 枚の HTML に組み立ててから置く。
   const source = toPage(readFileSync(file, 'utf8'));
-  const title = (source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim();
+  const title = decodeEntities((source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim());
   const proj = slugify(project ?? detectProject(cwd), 'misc');
   const base = path.basename(file).replace(/\.html?$/i, '').replace(/^\d{4}-\d{2}-\d{2}-?/, '');
-  const name = slugify(slug ?? base, 'page');
+  const name = slugify(slug ?? base, 'page', MAX_NAME);
   const date = localDate(now);
   const entry = {
     path: path.posix.join('pages', proj, `${date}-${name}.html`),
@@ -210,11 +221,15 @@ export function publishFile(file, { project, slug, now = new Date(), cwd = proce
   return { ...putLocal(config, entry, source), entry, config };
 }
 
-/** ローカルにだけあるページ（S3 へ送れずに置いたもの）を S3 へ送る。送った件数を返す。 */
+/**
+ * ローカルにあって S3 にないページと、ローカルのほうが新しいページを S3 へ送る。送ったページの URL を返す。
+ * 後者は、S3 に公開済みのページを、S3 へ送れない間に公開し直した場合。
+ */
 export function syncToS3({ config = loadConfig(), run = runAws } = {}) {
   if (config.target !== 's3') throw new Error('target が s3 のときだけ使える');
-  const remote = new Set(readRemoteList(config, run).map((e) => e.path));
-  const missing = readLocalList(config).filter((e) => !remote.has(e.path) && existsSync(path.join(config.localDir, e.path)));
+  const remote = new Map(readRemoteList(config, run).map((e) => [e.path, e.publishedAt ?? '']));
+  const missing = readLocalList(config).filter((e) => (!remote.has(e.path) || remote.get(e.path) < e.publishedAt)
+    && existsSync(path.join(config.localDir, e.path)));
   for (const entry of missing.reverse()) putS3(config, entry, readFileSync(path.join(config.localDir, entry.path), 'utf8'), run);
   return missing.map((entry) => viewerUrl(config, entry));
 }

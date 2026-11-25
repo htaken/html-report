@@ -14,13 +14,13 @@ resource "tls_private_key" "signing" {
 
 resource "aws_cloudfront_public_key" "signing" {
   name        = "${var.name}-signing"
-  comment     = "${var.name} の署名付き Cookie を検証する鍵"
+  comment     = "Verifies the signed cookies of ${var.name}"
   encoded_key = tls_private_key.signing.public_key_pem
 }
 
 resource "aws_cloudfront_key_group" "signing" {
   name    = "${var.name}-signing"
-  comment = "${var.name} の署名付き Cookie を信頼する鍵"
+  comment = "Trusted keys for the signed cookies of ${var.name}"
   items   = [aws_cloudfront_public_key.signing.id]
 }
 
@@ -34,7 +34,7 @@ locals {
 
 resource "aws_ssm_parameter" "private_key" {
   name        = local.private_key_parameter
-  description = "${var.name} の署名付き Cookie を作る秘密鍵"
+  description = "Private key that signs the cookies of ${var.name}"
   type        = "SecureString"
   value       = tls_private_key.signing.private_key_pem
 }

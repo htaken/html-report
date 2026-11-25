@@ -139,7 +139,7 @@ resource "aws_cognito_user" "owner" {
 # Lambda の環境変数に直接書くと依存が循環する。ここに書き出し、Lambda にはパラメータの名前だけを渡す。
 resource "aws_ssm_parameter" "config" {
   name        = local.config_parameter
-  description = "${var.name} の認証用 Lambda が読む設定"
+  description = "Runtime settings read by the ${var.name} auth function"
   type        = "String"
 
   value = jsonencode({

@@ -23,6 +23,16 @@ export function safeNext(next) {
   return ok ? value : '/';
 }
 
+/**
+ * クエリの next を読む。画面側は base64url で送る（web/app/app.js の encodeNext）。
+ * 英数字と - _ だけの値は base64url として戻し、それ以外はそのままのパスとして扱う。どちらも safeNext を通す。
+ */
+export function decodeNext(value) {
+  const text = String(value ?? '');
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) return safeNext(text);
+  return safeNext(Buffer.from(text, 'base64url').toString('utf8'));
+}
+
 export function createState(secret, { next = '/', now = Date.now() } = {}) {
   const payload = Buffer.from(JSON.stringify({
     expiresAt: Math.floor(now / 1000) + FLOW_SECONDS,

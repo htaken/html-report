@@ -12,7 +12,7 @@
 // 外部への依存（Parameter Store、fetch、時計）は deps で受け取る。テストでは偽物を渡す。
 import { createHash, randomBytes } from 'node:crypto';
 import { COOKIE_NAMES, cookieHeaders, signedCookies } from './cookies.mjs';
-import { FLOW_SECONDS, StateError, createState, safeNext, verifyState } from './state.mjs';
+import { FLOW_SECONDS, StateError, createState, decodeNext, safeNext, verifyState } from './state.mjs';
 
 export const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const PKCE_COOKIE = 'html_report_pkce';
@@ -28,10 +28,12 @@ function redirect(location, cookies = []) {
 // 403 は返さない。CloudFront は 403 をログイン案内のページに差し替える設定なので（infra/cdn.tf）、
 // ここで 403 を返すと、拒否の理由が案内のページに置き換わって再ログインの繰り返しになる。
 function failure(statusCode, message) {
+  // スタイルは /public/plain.css を読む。この応答には style-src 'self' の CSP が付くので（infra/cdn.tf の shell_csp）、
+  // style 属性や <style> は適用されない。/public/* は Cookie がなくても読める。
   return {
     statusCode,
     headers: { 'content-type': 'text/html; charset=utf-8', ...noStore },
-    body: `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ログインできませんでした</title><body style="font-family:sans-serif;max-width:32em;margin:3em auto;padding:0 1em;line-height:1.8"><h1 style="font-size:1.2em">ログインできませんでした</h1><p>${message}</p><p><a href="/auth/login">もう一度ログインする</a></p></body></html>`,
+    body: `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ログインできませんでした</title><link rel="stylesheet" href="/public/plain.css"></head><body><main class="plain"><h1>ログインできませんでした</h1><p>${message}</p><p><a class="primary" href="/auth/login">もう一度ログインする</a></p></main></body></html>`,
   };
 }
 
@@ -74,7 +76,7 @@ export function createHandler({ loadSecrets, env, fetch: fetchImpl = fetch, now 
       redirect_uri: `${siteOrigin}/auth/callback`,
       response_type: 'code',
       scope: LOGIN_SCOPE,
-      state: createState(privateKeyPem, { next: event.queryStringParameters?.next, now: now() }),
+      state: createState(privateKeyPem, { next: decodeNext(event.queryStringParameters?.next), now: now() }),
     }).toString();
     return redirect(authorize.toString(), [
       `${PKCE_COOKIE}=${verifier}; Path=/auth/; Secure; HttpOnly; SameSite=Lax; Max-Age=${FLOW_SECONDS}`,

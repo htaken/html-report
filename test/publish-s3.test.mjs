@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { bodySkeleton } from '../skills/html-report/scripts/new-page.mjs';
-import { mergeList, publishFile, syncToS3, withLock } from '../skills/html-report/scripts/publish.mjs';
+import { decodeEntities, mergeList, publishFile, slugify, syncToS3, withLock } from '../skills/html-report/scripts/publish.mjs';
 
 const fragment = bodySkeleton({ title: 'S3 のテスト', date: new Date(2026, 10, 26) }).replaceAll('【見本】', '');
 const NOW = new Date(2026, 10, 26, 9, 0);
@@ -87,6 +87,43 @@ test('sync は、ローカルにだけあるページを S3 へ送る', () => {
   assert.ok(aws.objects.has('pages/a/2026-11-25-offline.html'));
   assert.deepEqual(JSON.parse(aws.objects.get('data/list.json').body).map((e) => e.slug), ['online', 'offline']);
   assert.deepEqual(syncToS3({ config, run: aws.run }), [], '2 回目は送るものがない');
+});
+
+test('sync は、S3 へ送れない間に公開し直したページも送る', () => {
+  const { page, config } = workspace();
+  const aws = fakeAws();
+  // 午前に S3 へ公開し、午後に S3 へ送れない状態で同じ名前を公開し直す。
+  publishFile(page, { project: 'a', slug: 'report', now: new Date(2026, 10, 26, 9, 0), config, run: aws.run });
+  const before = aws.objects.get('pages/a/2026-11-26-report.html').body;
+  writeFileSync(page, fragment.replace('結論を一文で書く。', '午後に書き直した結論です。'));
+  const offline = publishFile(page, { project: 'a', slug: 'report', now: new Date(2026, 10, 26, 15, 0), config, run: fakeAws({ failWith: 'expired' }).run });
+  assert.equal(offline.target, 'local');
+  assert.equal(aws.objects.get('pages/a/2026-11-26-report.html').body, before, 'S3 には午前の内容が残っている');
+  assert.deepEqual(syncToS3({ config, run: aws.run }), ['https://d111.cloudfront.net/#/a/2026-11-26-report']);
+  assert.ok(aws.objects.get('pages/a/2026-11-26-report.html').body.includes('午後に書き直した結論です。'));
+  assert.deepEqual(syncToS3({ config, run: aws.run }), [], '送ったあとは対象がない');
+});
+
+test('題の文字参照は、一覧に入れる前に元の文字へ戻す', () => {
+  const { dir, config } = workspace();
+  const page = path.join(dir, 'compare.html');
+  writeFileSync(page, fragment.replace('title: S3 のテスト', 'title: S3 & CloudFront の <比較>'));
+  const aws = fakeAws();
+  const result = publishFile(page, { project: 'a', now: NOW, config, run: aws.run });
+  assert.equal(result.entry.title, 'S3 & CloudFront の <比較>');
+  assert.ok(aws.objects.get(result.entry.path).body.includes('<title>S3 &amp; CloudFront の &lt;比較&gt;</title>'), 'HTML の中では文字参照にする');
+  assert.equal(decodeEntities('&amp;lt;'), '&lt;', '1 回だけ戻す');
+});
+
+test('長い案件名とファイル名は、閲覧画面が受け付ける長さに切る', () => {
+  const { dir, config } = workspace();
+  const page = path.join(dir, `${'long-name-'.repeat(20)}.html`);
+  writeFileSync(page, fragment);
+  const result = publishFile(page, { project: 'p'.repeat(200), now: NOW, config, run: fakeAws().run });
+  // web/app/app.js の ROUTE と functions/api/handler.mjs の PAGE_PATH と同じ形。
+  assert.match(result.entry.path, /^pages\/[a-z0-9-]{1,80}\/[a-z0-9-]{1,120}\.html$/);
+  assert.equal(result.entry.project.length, 80);
+  assert.equal(slugify('abc-def', 'x', 4), 'abc', '切ったあとの末尾のハイフンは除く');
 });
 
 test('mergeList は同じパスの行を置き換え、新しい順に並べる', () => {

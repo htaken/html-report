@@ -34,10 +34,11 @@ locals {
 }
 
 # ── オリジンへの署名（OAC） ──
+# AWS 側に保存される説明文（description、comment）は英語で書く。日本語を受け付けない API があるため。
 
 resource "aws_cloudfront_origin_access_control" "s3" {
   name                              = "${var.name}-s3"
-  description                       = "${var.name} のバケットを CloudFront からだけ読む"
+  description                       = "Read the ${var.name} bucket only through CloudFront"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -45,7 +46,7 @@ resource "aws_cloudfront_origin_access_control" "s3" {
 
 resource "aws_cloudfront_origin_access_control" "lambda" {
   name                              = "${var.name}-lambda"
-  description                       = "${var.name} の Function URL を CloudFront からだけ呼ぶ"
+  description                       = "Invoke the ${var.name} function URLs only through CloudFront"
   origin_access_control_origin_type = "lambda"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -59,7 +60,7 @@ resource "aws_cloudfront_origin_access_control" "lambda" {
 # （minorun365/html-share の infra/lib/html-share-stack.ts の注記による）
 resource "aws_cloudfront_cache_policy" "site" {
   name        = "${var.name}-no-cache-compressed"
-  comment     = "キャッシュしない（TTL 0）。gzip と brotli の圧縮は有効"
+  comment     = "No caching (TTL 0) with gzip and brotli compression enabled"
   default_ttl = 0
   min_ttl     = 0
   max_ttl     = 1
@@ -97,7 +98,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 
 resource "aws_cloudfront_response_headers_policy" "shell" {
   name    = "${var.name}-shell"
-  comment = "一覧と閲覧の画面、Lambda の応答に付けるヘッダー"
+  comment = "Headers for the list and viewer screens and Lambda responses"
 
   security_headers_config {
     content_security_policy {
@@ -143,7 +144,7 @@ resource "aws_cloudfront_response_headers_policy" "shell" {
 
 resource "aws_cloudfront_response_headers_policy" "page" {
   name    = "${var.name}-page"
-  comment = "報告のページに付けるヘッダー。sandbox 付きの CSP"
+  comment = "Headers for report pages: CSP with sandbox"
 
   security_headers_config {
     content_security_policy {
@@ -186,7 +187,7 @@ resource "aws_cloudfront_response_headers_policy" "page" {
 
 resource "aws_cloudfront_function" "page_redirect" {
   name    = "${var.name}-page-redirect"
-  comment = "報告のページを直接開いたら、閲覧画面へ送る"
+  comment = "Redirect direct page views to the viewer screen"
   runtime = "cloudfront-js-2.0"
   publish = true
   code    = file("${path.module}/edge/page-redirect.js")

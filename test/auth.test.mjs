@@ -3,7 +3,7 @@ import { createVerify, generateKeyPairSync } from 'node:crypto';
 import test from 'node:test';
 import { cloudFrontBase64, cookieHeaders, signedCookies } from '../functions/auth/cookies.mjs';
 import { SESSION_SECONDS, cognitoApiEndpoint, createHandler } from '../functions/auth/handler.mjs';
-import { FLOW_SECONDS, StateError, createState, safeNext, verifyState } from '../functions/auth/state.mjs';
+import { FLOW_SECONDS, StateError, createState, decodeNext, safeNext, verifyState } from '../functions/auth/state.mjs';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -95,9 +95,19 @@ test('戻る先は、このサイトの中のパスだけ受け付ける', () =>
   assert.equal(safeNext(`/${'a'.repeat(2000)}`), '/');
 });
 
+test('クエリの next は base64url でも、そのままのパスでも読める', () => {
+  const encoded = Buffer.from('/#/proj/page').toString('base64url');
+  assert.match(encoded, /^[A-Za-z0-9_-]+$/, '% で符号化が要る文字を含まない');
+  assert.equal(decodeNext(encoded), '/#/proj/page');
+  assert.equal(decodeNext('/#/proj/page'), '/#/proj/page');
+  assert.equal(decodeNext(Buffer.from('https://evil.example/').toString('base64url')), '/');
+  assert.equal(decodeNext('not-a-path'), '/');
+  assert.equal(decodeNext(undefined), '/');
+});
+
 test('/auth/login は PKCE と state を付けて Cognito へ送る', async () => {
   const { handler } = handlerWith();
-  const response = await handler({ rawPath: '/auth/login', queryStringParameters: { next: '/#/proj/page' } });
+  const response = await handler({ rawPath: '/auth/login', queryStringParameters: { next: Buffer.from('/#/proj/page').toString('base64url') } });
   assert.equal(response.statusCode, 302);
   const url = new URL(response.headers.location);
   assert.equal(url.origin + url.pathname, `${COGNITO}/oauth2/authorize`);
@@ -166,6 +176,12 @@ test('/auth/logout は Cookie を消して Cognito のログアウトへ送る',
   assert.equal(url.searchParams.get('logout_uri'), `${SITE}/public/logged-out.html`);
   assert.equal(response.cookies.length, 3);
   for (const cookie of response.cookies) assert.match(cookie, /=; .*Max-Age=0$/);
+});
+
+test('エラーの画面は、CSP で止められる style 属性と <style> を使わない', async () => {
+  const response = await handlerWith().handler({ rawPath: '/auth/unknown' });
+  assert.ok(!/style=|<style/.test(response.body));
+  assert.ok(response.body.includes('<link rel="stylesheet" href="/public/plain.css">'));
 });
 
 test('知らないパスは 404、Cognito の API の入口はドメインから作る', async () => {

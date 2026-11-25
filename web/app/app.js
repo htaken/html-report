@@ -17,6 +17,7 @@
 
   const ROUTE = /^#\/([a-z0-9-]{1,80})\/([a-z0-9-]{1,120})$/;
   const LOCAL_KEY = 'html-report:state';
+  const LOGIN_KEY = 'html-report:login-attempt';
   const $ = (id) => document.getElementById(id);
 
   const model = {
@@ -35,14 +36,40 @@
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  function login() {
-    location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.hash)}`);
+  /**
+   * 戻る先を base64url にして渡す。CloudFront が Lambda への要求に署名するとき、
+   * クエリに % で符号化した文字があると署名が合わなくなる場合があるので、英数字と - _ だけにする。
+   */
+  function encodeNext(next) {
+    try {
+      return btoa(next).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    } catch {
+      return '';
+    }
   }
 
-  /** 403 は Cookie の期限切れ。ログインへ送り、以後の処理を止める。 */
-  async function request(url, options = {}) {
+  /**
+   * ログインへ送る。直前（60 秒以内）にも送っていた場合は送らない。
+   * ログインし直しても 403 が続く状態で送り続けると、どのページも読めなくなる。
+   * public/login-required.js と同じキーを使い、どちらが送った場合も数える。
+   */
+  function login() {
+    let recent = false;
+    try {
+      recent = Date.now() - Number(sessionStorage.getItem(LOGIN_KEY) || 0) < 60_000;
+      sessionStorage.setItem(LOGIN_KEY, String(Date.now()));
+    } catch { /* sessionStorage が使えなければ、毎回送る */ }
+    if (recent) {
+      showStatus('ログインし直しても開けませんでした。時間をおいてから、ページを開き直してください。');
+      return;
+    }
+    location.assign(`/auth/login?next=${encodeNext(location.pathname + location.hash)}`);
+  }
+
+  /** 読み込みの 403 は Cookie の期限切れ。ログインへ送り、以後の処理を止める。 */
+  async function request(url, options = {}, { loginOn403 = true } = {}) {
     const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin', ...options });
-    if (response.status === 403) {
+    if (response.status === 403 && loginOn403) {
       login();
       throw new Error('ログインが必要');
     }
@@ -53,11 +80,13 @@
     const text = JSON.stringify(body);
     // CloudFront が Lambda の Function URL へ渡す要求に署名するとき、本文のハッシュを利用者側で付ける必要がある。
     // https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html
+    // 保存の 403 ではログインへ送らない。保存だけが拒まれる状態（署名の不一致など）で送ると、
+    // ページを開くたびにログインへ移動してしまう。Cookie の期限切れは、次の読み込みの 403 で分かる。
     const response = await request(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-amz-content-sha256': await sha256Hex(text) },
       body: text,
-    });
+    }, { loginOn403: false });
     if (!response.ok) throw new Error(`${path} が ${response.status} を返した`);
   }
 
@@ -86,6 +115,12 @@
     } catch (error) {
       if (error.message !== 'ログインが必要') showStatus('保存できませんでした。既読とピンは、この端末にだけ残しています。');
     }
+  }
+
+  /** 未読かどうか。既読にしたあとで公開し直されたページは、内容が変わっているので未読に戻す。 */
+  function isUnread(page) {
+    const at = model.read[page.path];
+    return !at || (Boolean(page.publishedAt) && at < page.publishedAt);
   }
 
   function setRead(path, read) {
@@ -141,7 +176,7 @@
     }
     let shown = 0;
     for (const [project, pages] of groupByProject()) {
-      const unread = pages.filter((page) => !model.read[page.path]);
+      const unread = pages.filter(isUnread);
       const visible = model.unreadOnly ? unread : pages;
       if (!visible.length) continue;
       shown += visible.length;
@@ -164,7 +199,7 @@
 
       const list = el('ul', 'pages');
       for (const page of visible) {
-        const isRead = Boolean(model.read[page.path]);
+        const isRead = !isUnread(page);
         const link = el('a', `page ${isRead ? 'read' : 'unread'}`);
         link.href = `#/${page.project}/${page.slugWithDate}`;
         const dot = el('span', 'dot');
@@ -191,11 +226,25 @@
     $('notice-copy').hidden = true;
   }
 
+  /**
+   * 枠（iframe）を作り直して差し替える。読み込み済みの枠の src を書き換えると、ブラウザの履歴に 1 件足され、
+   * 「戻る」を押しても URL が変わらず枠の中だけが前のページに戻る。新しい枠の最初の読み込みは履歴に足されない。
+   * 作り直すことで、前のページのスクリプトも止まる。
+   */
+  function mountFrame(src) {
+    const frame = document.createElement('iframe');
+    frame.id = 'frame';
+    frame.title = '報告の本文';
+    if (src) frame.src = src;
+    $('frame').replaceWith(frame);
+  }
+
   async function openPage(project, name) {
     const path = `pages/${project}/${name}.html`;
     const page = model.pages.find((p) => p.path === path);
     model.current = path;
     hideNotice();
+    mountFrame(null);
     $('viewer-title').textContent = page?.title || name;
     document.title = `${page?.title || name} | HTML 報告`;
     $('list-view').hidden = true;
@@ -205,17 +254,17 @@
     if (model.current !== path) return;
     if (!head.ok) {
       $('viewer-title').textContent = 'ページが見つかりません';
-      $('frame').removeAttribute('src');
+      mountFrame(null);
       return;
     }
-    $('frame').src = `/${path}`;
-    if (!model.read[path]) setRead(path, true);
+    mountFrame(`/${path}`);
+    if (isUnread(page ?? { path })) setRead(path, true);
   }
 
   function showList() {
     model.current = null;
     hideNotice();
-    $('frame').removeAttribute('src');
+    mountFrame(null);
     document.title = 'HTML 報告';
     $('viewer').hidden = true;
     $('list-view').hidden = false;
@@ -224,7 +273,11 @@
 
   function route() {
     const match = location.hash.match(ROUTE);
-    if (match) openPage(match[1], match[2]).catch(() => {});
+    if (match) {
+      openPage(match[1], match[2]).catch((error) => {
+        if (error.message !== 'ログインが必要') $('viewer-title').textContent = 'ページを開けませんでした';
+      });
+    }
     else showList();
   }
 
