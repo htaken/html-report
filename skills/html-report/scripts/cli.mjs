@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+// html-report の入口。Claude Code と Codex の両方から同じコマンドで呼ぶ。
+//   html-report new-page <本文.html> --title "題" [--force]   本文だけのひな形を作る
+//   html-report check <本文.html> [...]                        公開される形に組み立てて検査する
+//   html-report publish <本文.html> [--project 案件] [--slug 名前] [--open]
+//   html-report build <本文.html> <out.html> [--force]         公開せずに 1 枚の HTML に書き出す
+//   html-report where                                          公開先を表示する
+import { check } from './check.mjs';
+import { build, newPage } from './new-page.mjs';
+import { publish, where } from './publish.mjs';
+
+const commands = { 'new-page': newPage, check, publish, build, where };
+const [name, ...rest] = process.argv.slice(2);
+const command = commands[name];
+if (!command) {
+  console.error(`usage: html-report <${Object.keys(commands).join('|')}> ...`);
+  process.exit(2);
+}
+try {
+  process.exit(command(rest));
+} catch (error) {
+  console.error(`html-report ${name}: ${error.message}`);
+  process.exit(1);
+}

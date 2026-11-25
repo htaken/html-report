@@ -1,0 +1,106 @@
+// html-report が足す検査。vendor/check-html.mjs（create-html の検査、無改変）と併せて check.mjs から呼ぶ。
+// NG は公開を止める。WARN は書き手が読み直す箇所を示すだけで、公開は止めない。
+// 対象にしている規則の出典:
+//   - ~/.claude/rules/japanese-style.md（絵文字と em dash、否定対比、前置き）
+//   - ~/.claude/rules/assertions-and-judgment.md（効果の表現、3 区分、選択肢と推奨）
+//   - 公開コマンドは HTML 1 枚だけを送るので、外部リソースと相対パスの画像は表示されない
+
+const strip = (s, tags) => s.replace(new RegExp(`<(${tags})\\b[\\s\\S]*?<\\/\\1>`, 'gi'), ' ');
+
+/** vendor の検査に渡す前に、項目数の上限（4 項目で WARN）を当てはめないリストを空白にする。位置がずれないよう同じ長さにする。 */
+export function maskForUpstream(source) {
+  return source.replace(/<(ul|ol)\b[^>]*class="[^"]*\b(?:triage-list|src-list)\b[\s\S]*?<\/\1>/gi, (m) => ' '.repeat(m.length));
+}
+
+export function checkReport(source) {
+  const ng = [];
+  const warn = [];
+  const css = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const body = (source.split(/<body\b[^>]*>/i)[1] ?? '').split(/<\/body>/i)[0];
+  // 文体の検査は、コード・コマンド・引用を除いた本文だけを見る（japanese-style.md の例外）。
+  const prose = strip(strip(body, 'script|style'), 'pre|code|blockquote').replace(/<[^>]+>/g, ' ');
+
+  // ── 題 ──
+  const title = (source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').trim();
+  if (!title) ng.push('<title> がない、または空。一覧に出す題になる');
+
+  // ── ひな形の見本が残っている ──
+  const samples = (source.match(/【見本】/g) ?? []).length;
+  if (samples) ng.push(`ひな形の見本（【見本】）が ${samples} 箇所残っている。実際の内容に置き換えるか、その部品ごと消す`);
+
+  // ── 自己完結: 外部から読み込むものは、公開先で表示されない ──
+  if (/<script\b[^>]*\bsrc\s*=/i.test(source)) ng.push('外部スクリプト（<script src>）がある。スクリプトはページ内に書く');
+  if (/<link\b[^>]*\brel\s*=\s*["']?stylesheet/i.test(source)) ng.push('外部スタイルシート（<link rel="stylesheet">）がある。CSS は <style> に書く');
+  if (/<(iframe|embed|object)\b/i.test(body)) ng.push('<iframe> / <embed> / <object> がある。外部のページは埋め込まず、リンクにする');
+  if (/@import\b/i.test(css) || /url\(\s*["']?(?:https?:)?\/\//i.test(css)) ng.push('CSS が外部の URL を読み込んでいる（@import または url(http…)）');
+  const srcs = [...body.matchAll(/<(?:img|source|video|audio)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1].trim());
+  const remote = srcs.filter((s) => /^(?:https?:)?\/\//i.test(s));
+  const relative = srcs.filter((s) => !/^(?:data:|blob:|#)/i.test(s) && !/^(?:https?:)?\/\//i.test(s));
+  if (remote.length) ng.push(`外部の画像や動画を読み込んでいる（${remote[0].slice(0, 60)}）。data: URI で埋め込む`);
+  if (relative.length) ng.push(`相対パスの画像がある（${relative[0].slice(0, 60)}）。公開されるのは HTML 1 枚だけなので、data: URI で埋め込む`);
+
+  // ── 文体: 絵文字と em dash ──
+  const emoji = [...new Set(prose.match(/\p{Emoji_Presentation}|[←-⯿〰〽㊗㊙]️/gu) ?? [])];
+  if (emoji.length) ng.push(`本文に絵文字がある（${emoji.slice(0, 5).join(' ')}）。文字かタグで書く`);
+  const dashes = (prose.match(/[—―]/g) ?? []).length;
+  if (dashes) ng.push(`本文に em dash（—）が ${dashes} 箇所ある。読点か文の分割で書く`);
+
+  // ── 判断ブロック ──
+  const decides = [...body.matchAll(/<fieldset\b([^>]*\bclass\s*=\s*["'][^"']*\bdecide\b[^"']*["'][^>]*)>([\s\S]*?)<\/fieldset>/gi)];
+  const ids = new Set();
+  for (const [, attrs, inner] of decides) {
+    const id = attrs.match(/\bdata-id\s*=\s*["']([^"']+)["']/i)?.[1];
+    const name = id ?? '（data-id なし）';
+    if (!id) ng.push('判断ブロックに data-id がない。返事の行頭に出る番号（D1 など）を付ける');
+    else if (ids.has(id)) ng.push(`判断ブロックの data-id が重複している（${id}）`);
+    if (id) ids.add(id);
+    if (!/\bdata-title\s*=\s*["'][^"']+["']/i.test(attrs)) ng.push(`判断 ${name}: data-title がない。返事に出る短い題を付ける`);
+    const radios = [...inner.matchAll(/<input\b[^>]*\btype\s*=\s*["']radio["'][^>]*>/gi)].map((m) => m[0]);
+    if (radios.length < 2) ng.push(`判断 ${name}: 選択肢が ${radios.length} 個。2 個以上を並べる`);
+    const recs = radios.filter((r) => /\bdata-rec\b/i.test(r));
+    if (recs.length !== 1) ng.push(`判断 ${name}: 推奨（data-rec）が ${recs.length} 個。ちょうど 1 個にする`);
+    else if (!/\bchecked\b/i.test(recs[0])) ng.push(`判断 ${name}: 推奨の選択肢に checked がない。推奨を選んだ状態で渡す`);
+    if (radios.some((r) => !/\bdata-label\s*=\s*["'][^"']+["']/i.test(r))) ng.push(`判断 ${name}: data-label のない選択肢がある。返事に出る選択肢の名前を付ける`);
+    if (!/<textarea\b/i.test(inner)) ng.push(`判断 ${name}: コメント欄（textarea）がない`);
+  }
+  const hasReply = /<textarea\b[^>]*\bid\s*=\s*["']reply-text["']/i.test(body);
+  const hasScript = /<script\b[^>]*\bdata-html-report\s*=\s*["']reply["']/i.test(body);
+  if (decides.length && !(hasReply && hasScript)) ng.push('判断ブロックがあるのに、返事欄（#reply-text）または返事のスクリプトがない。ひな形の末尾の部品を残す');
+  if (!decides.length && hasReply) ng.push('判断ブロックがないのに返事欄がある。id="reply" のブロックを消す');
+
+  // ── 確定 / 暫定 / 未検証 ──
+  const triageMeta = source.match(/<meta\s+name=["']report-triage["']\s+content=["']([^"']*)["']/i)?.[1]?.trim().toLowerCase();
+  const triage = body.match(/<div\b[^>]*\bclass\s*=\s*["'][^"']*\btriage\b[^"']*["'][^>]*>[\s\S]*/i)?.[0] ?? '';
+  if (triageMeta === undefined) {
+    ng.push('<meta name="report-triage"> がない。html-report new-page で作った本文ファイルから組み立てる');
+  } else if (triageMeta !== 'none') {
+    const missing = ['確定', '暫定', '未検証'].filter((k) => !new RegExp(`<h4\\b[^>]*>\\s*${k}\\s*</h4>`).test(triage));
+    if (missing.length) ng.push(`3 区分のうち「${missing.join('」「')}」がない。調査・原因分析・計測の報告でなければ、冒頭のコメントの triage: を none にする`);
+  }
+
+  // ── WARN: 横長の図は、スマホの幅（本文の幅は約 346 px）で文字が読めない大きさまで縮む ──
+  // 同じ figure に class="fig-tall" の縦長の図があれば、スマホではそちらが表示される（brief.css）。
+  const small = [];
+  for (const fig of body.matchAll(/<figure\b[\s\S]*?<\/figure>/gi)) {
+    if (/class\s*=\s*["'][^"']*\bfig-tall\b/i.test(fig[0])) continue;
+    for (const svg of fig[0].matchAll(/<svg\b[^>]*viewBox\s*=\s*["']\s*0\s+0\s+(\d+(?:\.\d+)?)\s+[\d.]+["'][^>]*>([\s\S]*?)<\/svg>/gi)) {
+      const width = Number(svg[1]);
+      const sizes = [...svg[2].matchAll(/font-size\s*=\s*["']([\d.]+)["']/gi)].map((m) => Number(m[1]));
+      const smallest = Math.min(...sizes, 16) * (346 / width);
+      if (width > 346 && smallest < 9) small.push(`viewBox 幅 ${width} の図は文字が約 ${smallest.toFixed(1)} px`);
+    }
+  }
+  if (small.length) warn.push(`スマホの幅で文字が 9 px 未満になる図が ${small.length} 個ある（${small[0]}）。横長の図に class="fig-wide" を付け、同じ figure に縦長の図（class="fig-tall"、viewBox の幅は 340 前後）を並べる`);
+
+  // ── WARN: 読み直す箇所 ──
+  const effect = prose.match(/効く|効きま|効果があ|改善(?:する|しま|され|でき)|向上(?:する|しま|させ)|有利|強い/g) ?? [];
+  if (effect.length) warn.push(`効果の表現が ${effect.length} 箇所ある（${[...new Set(effect)].slice(0, 4).join('、')}）。同じ文に「どの指標が・どの方向に・どれだけ・どの条件で」があるか読み直す`);
+  const contrast = prose.match(/ではなく|じゃなく|ではなくて/g) ?? [];
+  if (contrast.length) warn.push(`否定対比（〜ではなく〜）が ${contrast.length} 箇所ある。肯定文で直接書く`);
+  const preface = prose.match(/重要なのは|大事なのは|ポイントは|注目すべきは/g) ?? [];
+  if (preface.length) warn.push(`前置き（${[...new Set(preface)].join('、')}）が ${preface.length} 箇所ある。前置きを取って内容から書く`);
+  const absolute = prose.match(/間違いなく|明らかに|どこにも(?:ない|残っていない|ありません)/g) ?? [];
+  if (absolute.length) warn.push(`断定の語（${[...new Set(absolute)].join('、')}）が ${absolute.length} 箇所ある。代替仮説を除外した証拠、または列挙の方法と範囲が同じ段落にあるか読み直す`);
+
+  return { ng, warn };
+}

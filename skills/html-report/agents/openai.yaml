@@ -1,0 +1,6 @@
+interface:
+  display_name: "HTML 報告"
+  short_description: "長い報告を HTML にまとめて共有先へ公開する"
+  default_prompt: "Use $html-report to turn this report into an HTML page and publish it."
+policy:
+  allow_implicit_invocation: true

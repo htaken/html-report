@@ -1,0 +1,38 @@
+html-report
+
+This product includes software developed by Minoru Onda as part of
+"HTML共有くん" (https://github.com/minorun365/html-share), licensed under the
+Apache License, Version 2.0. A copy of the license is in the LICENSE file.
+
+Source: https://github.com/minorun365/html-share
+Commit: 0c85cd199e468f348e6f5f0adabdd0be87e9f859 (2026-11-25)
+
+Files copied without modification:
+
+  skills/html-report/assets/brief.css
+    from skills/create-html/assets/brief.css
+  skills/html-report/scripts/vendor/check-html.mjs
+    from skills/create-html/scripts/check-html.mjs
+  skills/html-report/references/upstream/layout-patterns.md
+  skills/html-report/references/upstream/design-rules.md
+  skills/html-report/references/upstream/render-checks.md
+    from skills/create-html/references/
+
+Files modified from the original:
+
+  skills/html-report/scripts/new-page.mjs
+    from skills/create-html/scripts/new-page.mjs.
+    Changes: embeds report.css and report.js, replaces the starter body
+    (premise line, decision block, triage block, reply box, sources),
+    fills in the creation date, and fixes the theme to "light".
+  skills/html-report/assets/report.css
+    The .ba, .decide and .h-judge rules are adapted from
+    skills/create-html/assets/brief-template.html. The rest is new.
+
+The NOTICE file of the original work reads:
+
+  HTML共有くん
+  Copyright 2026 Minoru Onda
+
+  This product includes software developed by third parties. Their licenses are
+  available through the package manager metadata and installed package files.
