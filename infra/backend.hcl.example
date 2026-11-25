@@ -1,0 +1,11 @@
+# state の置き場。このファイルを backend.hcl に複製し、バケット名を自分のものに直す。
+#   cp backend.hcl.example backend.hcl
+#   terraform init -backend-config=backend.hcl
+#
+# バケットは terraform-study の 00-bootstrap で作ったものを使う想定。
+# state のバケットのリージョンは、リソースを作るリージョン（variables.tf の region）と別でよい。
+bucket       = "tfstate-<アカウントID>-ap-southeast-2"
+key          = "html-report/terraform.tfstate"
+region       = "ap-southeast-2"
+profile      = "study"
+use_lockfile = true

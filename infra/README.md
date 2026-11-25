@@ -1,0 +1,99 @@
+# infra
+
+html-report の置き場を AWS に作る Terraform。作るのは次のもの。
+
+| ファイル | 作るもの |
+|---|---|
+| `storage.tf` | ページと画面を置く S3 バケット、バケットポリシー、`web/` のファイルの配置 |
+| `signing.tf` | 署名付き Cookie の鍵（秘密鍵は Parameter Store、公開鍵は CloudFront のキーグループ） |
+| `auth.tf` | Cognito のユーザープール、ログイン画面のドメイン、クライアント、本人のユーザー |
+| `functions.tf` | Lambda 2 つ（`auth`、`api`）、IAM ロール、Function URL、DynamoDB のテーブル |
+| `cdn.tf` | CloudFront のディストリビューション、キャッシュと応答ヘッダーのポリシー、CloudFront Functions |
+| `outputs.tf` | サイトの URL、公開コマンドの設定 |
+
+全体の構成と、要求がどう流れるかは [`../docs/architecture.md`](../docs/architecture.md) にある。
+
+## 作る手順
+
+前提は、Terraform 1.10 以上、AWS CLI、state を置く S3 バケット（`terraform-study` の `00-bootstrap` で作ったもの）。
+
+1. AWS にログインし、アカウントを確かめる。
+   ```sh
+   aws login --profile study
+   aws sts get-caller-identity --profile study
+   ```
+2. 設定の 2 ファイルを作る。どちらも git には入らない。
+   ```sh
+   cd infra
+   cp backend.hcl.example backend.hcl            # バケット名のアカウント ID を直す
+   cp terraform.tfvars.example terraform.tfvars  # owner_email を自分のメールアドレスにする
+   ```
+3. 初期化して、作られるものを確かめてから作る。CloudFront の作成に数分かかる。
+   ```sh
+   terraform init -backend-config=backend.hcl
+   terraform plan
+   terraform apply
+   ```
+4. 公開コマンドの送り先を S3 に切り替える。
+   ```sh
+   mkdir -p ~/.config/html-report
+   terraform output -raw html_report_config > ~/.config/html-report/config.json
+   html-report where
+   html-report sync      # ローカルにだけあるページを S3 へ送る
+   ```
+5. `terraform output site_url` の URL を開き、メールに届くコードでログインする。
+6. パスキーを有効にする。`terraform.tfvars` の `passkey_enabled` を `true` にして、もう一度 apply する。
+   ```sh
+   terraform apply
+   ```
+   次のログインのあと、パスキーの登録ページへ進む。
+
+## 2 回に分けて apply する理由
+
+パスキーの RP ID（どのドメインのパスキーか）には、Cognito のログイン画面のドメインを指定する。
+Cognito は、まだ存在しないドメインを RP ID として受け付けない。
+ユーザープールを作る時点ではドメインがないので、1 回目はパスキーなしで作り、ドメインができたあとの 2 回目で設定する。
+
+## 依存の循環を避けている箇所
+
+認証用の Lambda は、サイトの URL（CloudFront のドメイン）と Cognito のクライアント ID を知る必要がある。
+これらを Lambda の環境変数に書くと、次の循環ができて Terraform が順序を決められない。
+
+```
+CloudFront ──(オリジンに指定)──▶ Function URL ──▶ Lambda
+    ▲                                              │
+    └──────────(環境変数にドメインを書く)───────────┘
+```
+
+そこで、2 つの値は Parameter Store のパラメータ（`aws_ssm_parameter.config`）に書き出し、Lambda にはパラメータの名前だけを渡している。
+パラメータの名前は変数から作る文字列なので、Lambda はどのリソースにも依存しない。
+
+```
+Lambda ──▶ Function URL ──▶ CloudFront ──▶ Cognito のクライアント ──▶ パラメータ
+（Lambda は実行時に、名前でパラメータを読む）
+```
+
+## 消す手順
+
+`protect_from_destroy` が `true` の間は、ページ、ユーザー、既読とピンを消せない。
+すべて消すときは、`terraform.tfvars` に `protect_from_destroy = false` を足して apply してから destroy する。
+
+```sh
+terraform apply     # protect_from_destroy = false を反映する
+terraform destroy
+```
+
+## うまく動かないとき
+
+| 症状 | 確かめること |
+|---|---|
+| ログインしても、ログインの案内に戻る | `auth` の Lambda が 403 を返していないか。CloudFront は 403 をすべて案内のページに差し替える。`aws logs tail /aws/lambda/html-report-auth --profile study` でログを見る |
+| ログインの画面で「redirect_mismatch」と出る | `aws_cognito_user_pool_client.site` の `callback_urls` と、`terraform output site_url` のドメインが一致しているか |
+| メールのコードが届かない | Cognito の既定のメール送信は 1 日 50 通まで。迷惑メールのフォルダも確かめる |
+| ページが「見つかりません」になる | `aws s3 ls s3://$(terraform output -raw bucket)/pages/ --recursive --profile study` で、ページが置かれているか |
+| 既読が端末間で同期されない | 一覧の上に注意書きが出ていれば、`/api/state` が失敗している。`aws logs tail /aws/lambda/html-report-api --profile study` でログを見る |
+
+## 秘密鍵と state
+
+`tls_private_key` で作った署名用の秘密鍵は、Terraform の state にも入る。
+state を置くバケットを読める人は、この鍵でサイトを開ける Cookie を作れる。state のバケットは非公開にしておく。
