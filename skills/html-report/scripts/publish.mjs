@@ -37,6 +37,7 @@ export function loadConfig() {
     siteUrl: String(file.siteUrl ?? '').replace(/\/+$/, ''),
     profile: file.profile,
     region: file.region,
+    table: file.table,
     configPath: CONFIG_PATH,
   };
   if (config.target === 's3' && !(config.bucket && config.siteUrl)) {
@@ -153,7 +154,7 @@ function putLocal(config, entry, source) {
 // ── S3 の公開先 ──
 
 /** AWS CLI を実行する。input を渡すと標準入力へ流す。失敗したら、CLI のメッセージを付けて投げる。 */
-function runAws(args, input) {
+export function runAws(args, input) {
   try {
     return execFileSync('aws', args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   } catch (error) {
@@ -162,7 +163,7 @@ function runAws(args, input) {
   }
 }
 
-const awsFlags = (config) => [
+export const awsFlags = (config) => [
   ...(config.profile ? ['--profile', config.profile] : []),
   ...(config.region ? ['--region', config.region] : []),
 ];
@@ -286,6 +287,7 @@ export function where() {
     console.log(`bucket    ${c.bucket}`);
     console.log(`siteUrl   ${c.siteUrl}`);
     console.log(`profile   ${c.profile ?? '（既定）'}`);
+    console.log(`table     ${c.table ?? '（未設定。インボックスは使えない）'}`);
   }
   console.log(`localDir  ${c.localDir}`);
   console.log(`config    ${c.configPath}${existsSync(c.configPath) ? '' : '（未作成。既定値を使用）'}`);

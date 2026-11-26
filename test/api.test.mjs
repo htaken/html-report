@@ -104,3 +104,57 @@ test('知らないパスとメソッドは 404、置き場の失敗は 500', asy
   assert.equal(JSON.parse(response.body).error, 'internal error');
   assert.equal(logs[0].message, 'throttled');
 });
+
+test('返事を置くと、取り込み待ちとして新しい順に返る', async () => {
+  const store = memoryStore();
+  let clock = NOW;
+  let n = 0;
+  const handler = createHandler({ store, now: () => clock, randomId: () => `0000000${++n}` });
+  const call = async (method, path, body) => {
+    const response = await handler({ rawPath: path, requestContext: { http: { method, path } }, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    return { status: response.statusCode, body: JSON.parse(response.body) };
+  };
+  const first = await call('POST', '/api/inbox', { text: ' D1 は、推奨のとおりで進めてください。 ', page: PAGE });
+  assert.deepEqual(first.body, { id: '20261126T000000Z-00000001', at: '2026-11-26T00:00:00.000Z' });
+  clock += 61_000;
+  await call('POST', '/api/inbox', { text: 'D2 キャッシュの置き場: Redis', page: PAGE });
+  const { items } = (await call('GET', '/api/inbox')).body;
+  assert.deepEqual(items.map((item) => item.id), ['20261126T000101Z-00000002', '20261126T000000Z-00000001']);
+  assert.deepEqual(items[1], {
+    id: '20261126T000000Z-00000001',
+    text: 'D1 は、推奨のとおりで進めてください。',
+    page: PAGE,
+    at: '2026-11-26T00:00:00.000Z',
+    status: 'open',
+    doneAt: '',
+  });
+  // 既読とピンの一覧には混ざらない。
+  assert.deepEqual((await call('GET', '/api/state')).body, { read: {}, pins: [] });
+});
+
+test('返事を取り込み済みにして、取り込み待ちに戻せる', async () => {
+  const { call } = setup();
+  const { id } = (await call('POST', '/api/inbox', { text: '返事', page: PAGE })).body;
+  assert.deepEqual((await call('POST', '/api/inbox/done', { id })).body, { id, done: true });
+  let [item] = (await call('GET', '/api/inbox')).body.items;
+  assert.equal(item.status, 'done');
+  assert.equal(item.doneAt, '2026-11-26T00:00:00.000Z');
+  assert.equal(item.text, '返事', '本文は残る');
+  await call('POST', '/api/inbox/done', { id, done: false });
+  [item] = (await call('GET', '/api/inbox')).body.items;
+  assert.deepEqual([item.status, item.doneAt], ['open', '']);
+  assert.equal((await call('POST', '/api/inbox/done', { id: '20261126T000000Z-ffffffff' })).status, 404);
+});
+
+test('形の違う返事は 400 で断り、保存しない', async () => {
+  const { call, store } = setup();
+  assert.equal((await call('POST', '/api/inbox', { text: '', page: PAGE })).status, 400);
+  assert.equal((await call('POST', '/api/inbox', { text: '   ', page: PAGE })).status, 400);
+  assert.equal((await call('POST', '/api/inbox', { text: 'あ'.repeat(4001), page: PAGE })).status, 400);
+  assert.equal((await call('POST', '/api/inbox', { text: '返事', page: '../secret' })).status, 400);
+  assert.equal((await call('POST', '/api/inbox', { text: '返事' })).status, 400);
+  assert.equal((await call('POST', '/api/inbox/done', { id: 'READ#x' })).status, 400);
+  assert.equal(store.items.size, 0);
+  // 4000 字の日本語は、本文の上限に収まる。
+  assert.equal((await call('POST', '/api/inbox', { text: 'あ'.repeat(4000), page: PAGE })).status, 200);
+});

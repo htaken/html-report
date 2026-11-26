@@ -53,6 +53,8 @@ html-report publish /tmp/report.html                 # 検査してから公開�
 html-report build /tmp/report.html /tmp/full.html    # 公開せずに 1 枚の HTML に書き出す
 html-report sync                                     # ローカルにだけあるページを S3 へ送る
 html-report where                                    # 公開先を表示する
+html-report inbox                                    # サイトで送られた判断の返事のうち、取り込み待ちのものを表示する
+html-report inbox done <id>                          # 返事を取り込み済みにする
 ```
 
 エージェントが読み書きするのは本文ファイルだけで、スタイル（`brief.css`、`report.css`）と返事欄のスクリプトは検査と公開の時点で付く。

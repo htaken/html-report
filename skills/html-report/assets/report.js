@@ -88,6 +88,25 @@
     b.addEventListener('input', refresh);
   });
 
+  // 閲覧画面の枠の中で開かれているときは、「返事を送る」を足す。押すと閲覧画面に送信を頼み、
+  // 閲覧画面が文面を帯に表示して、利用者が「送る」を押したときに保存する（web/app/app.js）。
+  // このページ自身は API を呼べない（CSP の sandbox と connect-src 'none'）。
+  if (window.parent !== window) {
+    var send = document.createElement('button');
+    send.type = 'button';
+    send.id = 'reply-send';
+    send.textContent = '返事を送る';
+    btn.parentNode.insertBefore(send, btn);
+    send.addEventListener('click', function () {
+      window.parent.postMessage({ source: 'html-report', type: 'send', text: out.value }, '*');
+      if (status) status.textContent = '画面の下に出た「送る」を押してください。';
+    });
+    window.addEventListener('message', function (event) {
+      if (event.source !== window.parent || !event.data || event.data.source !== 'html-report') return;
+      if (event.data.type === 'sent' && status) status.textContent = '送りました。エージェントが取り込むまで、このままで構いません。';
+    });
+  }
+
   btn.addEventListener('click', function () {
     function fallback() {
       // 枠の中ではクリップボードに書けないことがあるので、一覧の画面にコピーを頼む。

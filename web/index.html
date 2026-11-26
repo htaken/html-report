@@ -31,11 +31,12 @@
     <button type="button" id="viewer-unread" class="quiet-button">未読に戻す</button>
   </header>
   <iframe id="frame" title="報告の本文"></iframe>
-  <!-- ページから届いた依頼（外部リンクを開く、返事をコピーする）を、利用者の操作で実行するための帯。 -->
+  <!-- ページから届いた依頼（外部リンクを開く、返事をコピーする、返事を送る）を、利用者の操作で実行するための帯。 -->
   <div id="notice" class="notice" hidden>
     <p id="notice-text"></p>
     <div class="notice-actions">
       <a id="notice-open" class="primary" target="_blank" rel="noopener noreferrer" hidden>開く</a>
+      <button type="button" id="notice-send" class="primary" hidden>送る</button>
       <button type="button" id="notice-copy" class="primary" hidden>コピー</button>
       <button type="button" id="notice-close" class="quiet-button">閉じる</button>
     </div>

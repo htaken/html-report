@@ -6,11 +6,13 @@
 //   html-report build <本文.html> <out.html> [--force]         公開せずに 1 枚の HTML に書き出す
 //   html-report sync                                           ローカルにだけあるページを S3 へ送る
 //   html-report where                                          公開先を表示する
+//   html-report inbox [--all] [--json] | inbox done <id>       サイトで送られた判断の返事を読む、取り込み済みにする
 import { check } from './check.mjs';
+import { inbox } from './inbox.mjs';
 import { build, newPage } from './new-page.mjs';
 import { publish, sync, where } from './publish.mjs';
 
-const commands = { 'new-page': newPage, check, publish, build, sync, where };
+const commands = { 'new-page': newPage, check, publish, build, sync, where, inbox };
 const [name, ...rest] = process.argv.slice(2);
 const command = commands[name];
 if (!command) {

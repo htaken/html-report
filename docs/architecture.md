@@ -27,10 +27,10 @@ Mac / スマホのブラウザ                             │  index.html app/ 
 | 順 | 場所 | 内容 |
 |---|---|---|
 | 1 | `skills/html-report/SKILL.md` | エージェントが従う手順。この仕組みの入口 |
-| 2 | `skills/html-report/scripts/` | `cli.mjs` から `new-page.mjs`（ひな形と組み立て）、`check.mjs` と `check-report.mjs`（検査）、`publish.mjs`（公開） |
+| 2 | `skills/html-report/scripts/` | `cli.mjs` から `new-page.mjs`（ひな形と組み立て）、`check.mjs` と `check-report.mjs`（検査）、`publish.mjs`（公開）、`inbox.mjs`（返事の読み取り） |
 | 3 | `web/app/app.js` | 一覧と閲覧の画面。約 300 行で、通信、状態、表示、ページからの依頼の順に並ぶ |
 | 4 | `functions/auth/` | `handler.mjs`（ログインの流れ）、`cookies.mjs`（署名付き Cookie）、`state.mjs`（OAuth の state） |
-| 5 | `functions/api/handler.mjs` | 既読とピンの保存 |
+| 5 | `functions/api/handler.mjs` | 既読、ピン、判断の返事（インボックス）の保存 |
 | 6 | `infra/` | `cdn.tf` が中心。`README.md` に作る手順と、依存の循環を避けた箇所の説明がある |
 | 7 | `test/` | 各部品の振る舞いを、偽の依存（fetch、AWS CLI、DynamoDB）を渡して確かめている |
 
@@ -58,6 +58,15 @@ S3 へ送れないとき（AWS のセッション切れなど）は、ローカ�
 
 チャットに貼られた URL が `/pages/...` の形でも、CloudFront Functions（`infra/edge/page-redirect.js`）が閲覧画面の URL へ送る。
 
+### 判断の返事（インボックス）
+
+1. 枠の中のページで「返事を送る」を押すと、ページが `postMessage` で閲覧画面に文面を渡す（`assets/report.js`）。
+2. 閲覧画面が文面の全文を画面下の帯に出す。利用者が「送る」を押すと、`POST /api/inbox` で文面と閲覧中のページのパスを保存する（`web/app/app.js`）。ページのパスは閲覧画面が付けるので、ページ内のスクリプトからは変えられない。
+3. `Lambda api` が DynamoDB に `pk = "INBOX"` の行を置く（`functions/api/handler.mjs`）。
+4. Mac では `html-report inbox` が、AWS CLI でその行を読む。対応を始めた返事は `html-report inbox done <id>` で取り込み済みにする（`skills/html-report/scripts/inbox.mjs`）。
+
+届いた返事をどのセッションへ、何をきっかけに渡すかは未実装。設計と選択肢は「インボックスの設計」のページにある。
+
 ### ログイン
 
 1. Cookie がない要求に、CloudFront が 403 を返す。本文は `public/login-required.html` に差し替わる。
@@ -78,6 +87,7 @@ S3 へ送れないとき（AWS のセッション切れなど）は、ローカ�
 | ページから自サイトの API や Cookie を使う | CSP の `sandbox`（別のオリジンになる）、Cookie の `HttpOnly` | 同上、`functions/auth/cookies.mjs` |
 | ページごと外部の URL へ移動して、URL に載せて送る | ページを枠の中でだけ表示し、枠の移動先を `frame-src 'self'` に限る | `infra/edge/page-redirect.js`、`shell_csp` |
 | ページから新しいタブを開いて送る | `sandbox` に `allow-popups` を付けない。外部リンクは閲覧画面が利用者に確認してから開く | `web/app/app.js` の `message` の処理 |
+| ページのスクリプトが、利用者の見ていない文面を返事として送る | 保存は閲覧画面だけが行う。文面の全文を帯に表示し、利用者が「送る」を押したときにだけ保存する | `web/app/app.js` の `message` の処理 |
 | 公開する HTML に外部のスクリプトや画像を入れる | 公開前の検査で NG にする | `skills/html-report/scripts/check-report.mjs` |
 
 閉じていないもの:

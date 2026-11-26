@@ -10,7 +10,7 @@
 //
 // ページは「sandbox」付きの CSP で配信されるので（infra/cdn.tf）、ページ内のスクリプトは
 // この画面と別のオリジンとして扱われ、Cookie、API、外部への通信に触れない。
-// 外部リンクを開く、クリップボードへ書く、の 2 つだけは、ページからの依頼（postMessage）を
+// 外部リンクを開く、クリップボードへ書く、判断の返事を送る、の 3 つだけは、ページからの依頼（postMessage）を
 // この画面が受け取り、利用者がボタンを押したときに実行する。
 (() => {
   'use strict';
@@ -88,6 +88,7 @@
       body: text,
     }, { loginOn403: false });
     if (!response.ok) throw new Error(`${path} が ${response.status} を返した`);
+    return response;
   }
 
   // ── 状態の保存 ──
@@ -220,10 +221,15 @@
 
   // ── 閲覧 ──
 
+  // 帯に出している文面。「コピー」と「送る」は、表示の文字列ではなくこの値を使う。
+  let noticeText = '';
+
   function hideNotice() {
     $('notice').hidden = true;
     $('notice-open').hidden = true;
     $('notice-copy').hidden = true;
+    $('notice-send').hidden = true;
+    noticeText = '';
   }
 
   /**
@@ -307,7 +313,23 @@
     }
 
     if (data.type === 'copy' && typeof data.text === 'string' && data.text.length <= 20000) {
+      noticeText = data.text;
       $('notice-text').textContent = data.text;
+      $('notice-copy').hidden = false;
+      $('notice-copy').textContent = 'コピー';
+      $('notice-open').hidden = true;
+      $('notice-send').hidden = true;
+      $('notice').hidden = false;
+    }
+
+    // 判断の返事を送る。文面の全文を帯に出し、利用者が「送る」を押したときにだけ保存する。
+    // 送れなかった場合に備えて「コピー」も並べる。
+    if (data.type === 'send' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000) {
+      noticeText = data.text;
+      $('notice-text').textContent = data.text;
+      $('notice-send').hidden = false;
+      $('notice-send').disabled = false;
+      $('notice-send').textContent = '送る';
       $('notice-copy').hidden = false;
       $('notice-copy').textContent = 'コピー';
       $('notice-open').hidden = true;
@@ -316,10 +338,27 @@
   });
 
   $('notice-copy').addEventListener('click', () => {
-    navigator.clipboard.writeText($('notice-text').textContent).then(
+    navigator.clipboard.writeText(noticeText).then(
       () => { $('notice-copy').textContent = 'コピーしました'; },
       () => { $('notice-copy').textContent = 'コピーできませんでした'; },
     );
+  });
+  $('notice-send').addEventListener('click', async () => {
+    const page = model.current;
+    const frame = $('frame');
+    if (!page || !noticeText) return;
+    $('notice-send').disabled = true;
+    try {
+      await post('/api/inbox', { text: noticeText, page });
+      $('notice-send').hidden = true;
+      $('notice-copy').hidden = true;
+      $('notice-text').textContent = '返事を送りました。';
+      // ページ側の表示を「送りました」に変える。ページを切り替えていたら知らせない。
+      if (model.current === page) frame.contentWindow?.postMessage({ source: 'html-report', type: 'sent' }, '*');
+    } catch {
+      $('notice-send').disabled = false;
+      $('notice-send').textContent = '送れませんでした。もう一度送る';
+    }
   });
   $('notice-open').addEventListener('click', hideNotice);
   $('notice-close').addEventListener('click', hideNotice);

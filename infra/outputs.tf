@@ -22,12 +22,13 @@ output "cognito_login_domain" {
 #   mkdir -p ~/.config/html-report
 #   terraform output -raw html_report_config > ~/.config/html-report/config.json
 output "html_report_config" {
-  description = "html-report publish の設定（~/.config/html-report/config.json の内容）。"
+  description = "html-report publish と html-report inbox の設定（~/.config/html-report/config.json の内容）。"
   value = jsonencode({
     target  = "s3"
     bucket  = aws_s3_bucket.site.id
     siteUrl = local.site_origin
     profile = var.profile
     region  = var.region
+    table   = aws_dynamodb_table.state.name
   })
 }
