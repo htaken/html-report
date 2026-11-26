@@ -2,7 +2,7 @@
 #   cp backend.hcl.example backend.hcl
 #   terraform init -backend-config=backend.hcl
 #
-# バケットは terraform-study の 00-bootstrap で作ったものを使う想定。
+# バケットは、この Terraform の外で先に作る（README.md の「作る手順」の前提にコマンドがある）。
 # state のバケットのリージョンは、リソースを作るリージョン（variables.tf の region）と別でよい。
 bucket       = "tfstate-<アカウントID>-ap-southeast-2"
 key          = "html-report/terraform.tfstate"

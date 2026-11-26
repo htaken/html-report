@@ -16,7 +16,20 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
 
 ## 作る手順
 
-前提は、Terraform 1.10 以上、AWS CLI、state を置く S3 バケット（`terraform-study` の `00-bootstrap` で作ったもの）。
+前提は、Terraform 1.10 以上、AWS CLI、state を置く S3 バケット。
+
+state のバケットは、この Terraform の外で先に作る。今のバケット（`tfstate-<アカウントID>-ap-southeast-2`）は、次のコマンドで作った。バージョニング、公開の禁止、暗号化を有効にしている。
+
+```sh
+P=<管理用のプロファイル>; R=ap-southeast-2
+B=tfstate-$(aws sts get-caller-identity --profile $P --query Account --output text)-$R
+aws s3api create-bucket --bucket $B --region $R --create-bucket-configuration LocationConstraint=$R --profile $P
+aws s3api put-bucket-versioning --bucket $B --versioning-configuration Status=Enabled --profile $P --region $R
+aws s3api put-public-access-block --bucket $B --profile $P --region $R \
+  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-encryption --bucket $B --profile $P --region $R \
+  --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+```
 
 1. AWS にログインし、アカウントを確かめる。
    ```sh
