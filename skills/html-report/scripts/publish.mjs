@@ -19,11 +19,13 @@ import { pathToFileURL } from 'node:url';
 import { checkFile, report, toPage } from './check.mjs';
 
 const CONFIG_DIR = path.join(os.homedir(), '.config', 'html-report');
-const CONFIG_PATH = path.join(CONFIG_DIR, 'config.json');
+// 環境変数 HTML_REPORT_CONFIG で、読む設定ファイルを変えられる。テストが本番の設定を読まないようにするために使う。
+const configPath = () => process.env.HTML_REPORT_CONFIG || path.join(CONFIG_DIR, 'config.json');
 const expandHome = (p) => (p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
 
 /** 設定の優先順: 環境変数 HTML_REPORT_DIR（localDir だけ）、config.json、既定値。 */
 export function loadConfig() {
+  const CONFIG_PATH = configPath();
   let file = {};
   if (existsSync(CONFIG_PATH)) {
     try { file = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')); } catch (e) { throw new Error(`設定を読めない: ${CONFIG_PATH}: ${e.message}`); }

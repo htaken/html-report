@@ -6,7 +6,10 @@ import test from 'node:test';
 import { checkSource } from '../skills/html-report/scripts/check.mjs';
 import { checkReport } from '../skills/html-report/scripts/check-report.mjs';
 import { assemble, bodySkeleton, dateWithWeekday, isFragment, reportSkeleton } from '../skills/html-report/scripts/new-page.mjs';
-import { publishFile, slugify } from '../skills/html-report/scripts/publish.mjs';
+import { loadConfig, publishFile, slugify } from '../skills/html-report/scripts/publish.mjs';
+
+// テストは利用者の設定（~/.config/html-report/config.json）を読まない。読むと、公開先が S3 のときに本番のサイトへページを置く。
+process.env.HTML_REPORT_CONFIG = path.join(os.tmpdir(), 'html-report-test-no-such-config.json');
 
 const fragment = bodySkeleton({ title: 'テストの報告', date: new Date(2026, 10, 26) });
 const skeleton = reportSkeleton({ title: 'テストの報告', date: new Date(2026, 10, 26) });
@@ -135,4 +138,10 @@ test('publish はローカルの公開先にページ、一覧、list.json を�
   } finally {
     delete process.env.HTML_REPORT_DIR;
   }
+});
+
+test('テストの中では、利用者の設定を読まずにローカルへ公開する', () => {
+  const config = loadConfig();
+  assert.equal(config.target, 'local');
+  assert.equal(config.bucket, undefined);
 });

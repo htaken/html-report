@@ -6,6 +6,9 @@ import test from 'node:test';
 import { bodySkeleton } from '../skills/html-report/scripts/new-page.mjs';
 import { decodeEntities, mergeList, publishFile, slugify, syncToS3, withLock } from '../skills/html-report/scripts/publish.mjs';
 
+// テストは利用者の設定（~/.config/html-report/config.json）を読まない。読むと、公開先が S3 のときに本番のサイトへページを置く。
+process.env.HTML_REPORT_CONFIG = path.join(os.tmpdir(), 'html-report-test-no-such-config.json');
+
 const fragment = bodySkeleton({ title: 'S3 のテスト', date: new Date(2026, 10, 26) }).replaceAll('【見本】', '');
 const NOW = new Date(2026, 10, 26, 9, 0);
 
