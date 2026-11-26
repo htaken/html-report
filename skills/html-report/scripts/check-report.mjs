@@ -78,6 +78,12 @@ export function checkReport(source) {
     if (missing.length) ng.push(`3 区分のうち「${missing.join('」「')}」がない。調査・原因分析・計測の報告でなければ、冒頭のコメントの triage: を none にする`);
   }
 
+  // ── 図の省略: figures: none は短い報告だけに使う（SKILL.md「ページの構成」） ──
+  // figures: none にすると、vendor の「図のない節が多い」の WARN も出なくなるので、ここで止める。
+  const figuresNone = /<meta\s+name=["']brief-figures["']\s+content=["']none["']/i.test(source);
+  const sectionCount = body.split(/<section\b/i).length - 1;
+  if (figuresNone && sectionCount >= 3) ng.push(`figures: none なのに節が ${sectionCount} 個ある。節が 3 つ以上の報告では図を省かない。節ごとに図を描き、冒頭のコメントを figures: required に戻す`);
+
   // ── WARN: 横長の図は、スマホの幅（本文の幅は約 346 px）で文字が読めない大きさまで縮む ──
   // 同じ figure に class="fig-tall" の縦長の図があれば、スマホではそちらが表示される（brief.css）。
   const small = [];

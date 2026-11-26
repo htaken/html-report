@@ -41,6 +41,13 @@ test('冒頭のコメントの figures: none で、図のないページを通�
   assert.deepEqual(checkSource(noFigure.replace('figures: required', 'figures: none')).ng, []);
 });
 
+test('節が 3 つ以上ある報告は、figures: none でも図を省けない', () => {
+  const noFigures = cleanFragment.replace(/<figure[\s\S]*?<\/figure>/g, '').replace('figures: required', 'figures: none');
+  const threeSections = noFigures.replace('<section id="s2">', '<section id="s3"><h2>三つ目</h2><p>本文</p></section>\n<section id="s2">');
+  assert.ok(!has(checkSource(noFigures).ng, 'figures: none なのに'));
+  assert.ok(has(checkSource(threeSections).ng, 'figures: none なのに節が 3 個ある'));
+});
+
 test('ひな形は、見本が残っている間は公開できない', () => {
   const { ng } = checkSource(skeleton);
   assert.equal(ng.length, 1, ng.join('\n'));
