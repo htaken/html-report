@@ -55,6 +55,7 @@ html-report sync                                     # ローカルにだけあ�
 html-report where                                    # 公開先を表示する
 html-report inbox                                    # サイトで送られた判断の返事のうち、取り込み待ちのものを表示する
 html-report inbox done <id>                          # 返事を取り込み済みにする
+html-report wait-reply <pages/案件/名前.html>        # そのページへの返事が届くまで待つ（エージェントが背景で動かす）
 ```
 
 エージェントが読み書きするのは本文ファイルだけで、スタイル（`brief.css`、`report.css`）と返事欄のスクリプトは検査と公開の時点で付く。

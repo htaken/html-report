@@ -21,6 +21,15 @@ variable "profile" {
   default     = "study"
 }
 
+variable "publish_profile" {
+  description = <<-EOT
+    html-report publish と html-report inbox が使う AWS CLI のプロファイル名。
+    publisher.tf の IAM ユーザーでログインする（README.md の「公開用のログイン」）。
+  EOT
+  type        = string
+  default     = "html-report"
+}
+
 variable "owner_email" {
   description = "このサイトを開ける本人のメールアドレス。Cognito のユーザーになり、ログインのコードが届く。"
   type        = string

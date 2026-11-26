@@ -9,6 +9,7 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
 | `auth.tf` | Cognito のユーザープール、ログイン画面のドメイン、クライアント、本人のユーザー |
 | `functions.tf` | Lambda 2 つ（`auth`、`api`）、IAM ロール、Function URL、DynamoDB のテーブル |
 | `cdn.tf` | CloudFront のディストリビューション、キャッシュと応答ヘッダーのポリシー、CloudFront Functions |
+| `publisher.tf` | `html-report publish` と `html-report inbox` が使う IAM ユーザーと権限 |
 | `outputs.tf` | サイトの URL、公開コマンドの設定 |
 
 全体の構成と、要求がどう流れるかは [`../docs/architecture.md`](../docs/architecture.md) にある。
@@ -34,7 +35,7 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
    terraform plan
    terraform apply
    ```
-4. 公開コマンドの送り先を S3 に切り替える。
+4. 公開コマンドの送り先を S3 に切り替える。設定の `profile` は `html-report` になるので、先に下の「公開用のログイン」を済ませる。
    ```sh
    mkdir -p ~/.config/html-report
    terraform output -raw html_report_config > ~/.config/html-report/config.json
@@ -47,6 +48,26 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
    terraform apply
    ```
    次のログインのあと、パスキーの登録ページへ進む。
+
+## 公開用のログイン
+
+`html-report publish` と `html-report inbox` は、`publisher.tf` が作る IAM ユーザー `html-report-publisher` でログインしたプロファイル `html-report` を使う。
+ルートユーザーの `aws login` は 12 時間で切れ、ルートユーザーはこの長さを変えられない。IAM ユーザーは 90 日まで延ばせる（[Update the sign-in duration for an IAM user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_signin-duration.html)）。
+Terraform と、このファイルのほかのコマンドは `study` プロファイルを使う。
+
+このユーザーにできるのは、`pages/*` と `data/list.json` の読み書き、インボックスの行（`pk` が `INBOX`）の読み取りと更新、`aws login` だけ。
+
+1. AWS の画面で IAM のユーザー `html-report-publisher` を開き、コンソールへのアクセスを有効にしてパスワードを決め、MFA を割り当てる。パスワードを Terraform で作ると state に残るので、手で決める。
+2. ログインが続く長さを 90 日（7,776,000 秒）にする。このオプションは AWS CLI 2.36.15 にはなく、2.42.4 にはある。
+   ```sh
+   aws iam update-login-profile --user-name html-report-publisher --max-signin-session-duration 7776000 --profile study
+   ```
+3. IAM ユーザーでログインする。ブラウザの画面では、`html-report-publisher` でサインインしたセッションを選ぶ。
+   ```sh
+   aws login --profile html-report
+   aws sts get-caller-identity --profile html-report   # Arn の末尾が user/html-report-publisher になる
+   ```
+4. 90 日たってログインが切れたら、3 をもう一度行う。切れている間に公開したページはローカルに置かれ、`html-report sync` で S3 へ送れる。
 
 ## メールのコードが使えないとき
 

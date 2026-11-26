@@ -145,3 +145,12 @@ test('withLock は古い鍵を外し、処理のあとで鍵を消す', () => {
   assert.throws(() => withLock(lock, () => { throw new Error('boom'); }), /boom/);
   assert.equal(existsSync(lock), false, '失敗しても鍵を残さない');
 });
+
+test('判断ブロックのあるページは hasDecisions が true になる', () => {
+  const { dir, page, config } = workspace();
+  // ひな形には判断ブロックが 1 つ入っている。
+  assert.equal(publishFile(page, { project: 'a', now: NOW, config, run: fakeAws().run }).hasDecisions, true);
+  const plain = path.join(dir, 'plain.html');
+  writeFileSync(plain, fragment.replace(/<fieldset class="decide"[\s\S]*?<\/fieldset>/, '').replace(/<div class="block" id="reply">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, ''));
+  assert.equal(publishFile(plain, { project: 'a', now: NOW, config, run: fakeAws().run }).hasDecisions, false);
+});

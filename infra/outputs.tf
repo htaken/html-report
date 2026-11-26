@@ -27,8 +27,13 @@ output "html_report_config" {
     target  = "s3"
     bucket  = aws_s3_bucket.site.id
     siteUrl = local.site_origin
-    profile = var.profile
+    profile = var.publish_profile
     region  = var.region
     table   = aws_dynamodb_table.state.name
   })
+}
+
+output "publisher_user" {
+  description = "公開用の IAM ユーザーの名前。パスワード、MFA、ログインが続く長さを設定する相手。"
+  value       = aws_iam_user.publisher.name
 }

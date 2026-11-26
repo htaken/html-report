@@ -69,3 +69,70 @@ test('返事は、閲覧画面の URL を付けて表示する', () => {
   const text = formatItem(config, { id: '20261126T051233Z-00000001', status: 'open', page: PAGE, text: 'D2 範囲: 自由な依頼も\nほかは推奨のとおり' });
   assert.equal(text, '[20261126T051233Z-00000001] 取り込み待ち  https://d111.cloudfront.net/#/html-report/2026-11-26-inbox-design\n  D2 範囲: 自由な依頼も\n  ほかは推奨のとおり');
 });
+
+// ── 返事を待つ ──
+
+/** 時刻を進められる時計と、進めるだけの sleep。 */
+function fakeClock(start = Date.UTC(2026, 10, 26, 6, 0, 0)) {
+  let t = start;
+  return { now: () => t, sleep: (ms) => { t += ms; }, elapsed: () => t - start };
+}
+
+test('waitReply は、返事が届くまで問い合わせを繰り返し、取り込み済みにして返す', async () => {
+  const { waitReply } = await import('../skills/html-report/scripts/inbox.mjs');
+  const other = { ...row('20261126T055900Z-0000000a', 'open', '別のページへの返事'), page: { S: 'pages/other/2026-11-26-x.html' } };
+  const aws = fakeAws([
+    { Items: [other] },                                                       // 1 回目: このページへの返事はない
+    { Items: [other, row('20261126T060010Z-0000000b', 'open', 'D1 は推奨のとおり')] }, // 2 回目: 届いた
+    {},                                                                       // 取り込み済みにする
+  ]);
+  const clock = fakeClock();
+  const result = waitReply(PAGE, { config, run: aws.run, now: clock.now, sleep: clock.sleep, intervalMs: 15_000 });
+  assert.equal(result.status, 'reply');
+  assert.deepEqual(result.replies.map((r) => [r.id, r.text]), [['20261126T060010Z-0000000b', 'D1 は推奨のとおり']]);
+  assert.equal(clock.elapsed(), 15_000, '1 回だけ待った');
+  // 別のページへの返事は取り込み済みにしない。
+  assert.deepEqual(aws.calls.filter((c) => c[1] === 'update-item').map((c) => JSON.parse(value(c, '--key')).sk.S), ['20261126T060010Z-0000000b']);
+  // 読む範囲は直近 30 日に限る。
+  assert.equal(JSON.parse(value(aws.calls[0], '--expression-attribute-values'))[':since'].S, '20261027T060000Z-00000000');
+});
+
+test('waitReply は、閲覧画面の URL でもページを指定でき、別のセッションが先に取った返事は返さない', async () => {
+  const { waitReply, toPagePath } = await import('../skills/html-report/scripts/inbox.mjs');
+  assert.equal(toPagePath('https://d111.cloudfront.net/#/html-report/2026-11-26-inbox-design'), PAGE);
+  assert.throws(() => toPagePath('../secret'), /ページの指定が違う/);
+  const aws = fakeAws([
+    { Items: [row('20261126T060010Z-0000000b', 'open')] },
+    new Error('An error occurred (ConditionalCheckFailedException) when calling the UpdateItem operation'),
+    { Items: [] },
+  ]);
+  const clock = fakeClock();
+  const result = waitReply('https://d111.cloudfront.net/#/html-report/2026-11-26-inbox-design', { config, run: aws.run, now: clock.now, sleep: clock.sleep, timeoutMs: 20_000, intervalMs: 15_000 });
+  assert.equal(result.status, 'timeout');
+});
+
+test('waitReply は、期限まで届かなければ timeout、認証切れならすぐに error を返す', async () => {
+  const { waitReply, parseDuration } = await import('../skills/html-report/scripts/inbox.mjs');
+  const clock = fakeClock();
+  const quiet = fakeAws(Array.from({ length: 10 }, () => ({ Items: [] })));
+  assert.equal(waitReply(PAGE, { config, run: quiet.run, now: clock.now, sleep: clock.sleep, timeoutMs: 60_000, intervalMs: 15_000 }).status, 'timeout');
+  assert.equal(quiet.calls.length, 5, '0、15、30、45、60 秒の 5 回');
+  const expired = fakeAws([new Error("Your session has expired. Please reauthenticate using 'aws login'.")]);
+  const result = waitReply(PAGE, { config, run: expired.run, now: clock.now, sleep: clock.sleep });
+  assert.deepEqual([result.status, result.needsLogin, expired.calls.length], ['error', true, 1]);
+  assert.equal(parseDuration('90m'), 5_400_000);
+  assert.equal(parseDuration('12h'), 43_200_000);
+  assert.equal(parseDuration('45'), 45_000);
+  assert.equal(parseDuration(undefined, 7), 7);
+  assert.throws(() => parseDuration('soon'), /時間の指定が違う/);
+});
+
+test('waitReply は、一時的な失敗のあとも待ち続け、続けて 5 回失敗したら error を返す', async () => {
+  const { waitReply } = await import('../skills/html-report/scripts/inbox.mjs');
+  const clock = fakeClock();
+  const flaky = fakeAws([new Error('Could not connect to the endpoint URL'), { Items: [row('20261126T060010Z-0000000b', 'open')] }, {}]);
+  assert.equal(waitReply(PAGE, { config, run: flaky.run, now: clock.now, sleep: clock.sleep }).status, 'reply');
+  const down = fakeAws(Array.from({ length: 5 }, () => new Error('Could not connect to the endpoint URL')));
+  const result = waitReply(PAGE, { config, run: down.run, now: clock.now, sleep: clock.sleep });
+  assert.deepEqual([result.status, result.needsLogin, down.calls.length], ['error', false, 5]);
+});

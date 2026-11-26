@@ -2,7 +2,11 @@
 //
 //   html-report inbox [--all] [--json]   取り込み待ちの返事を表示する。--all は取り込み済みも含める
 //   html-report inbox done <id>          返事を取り込み済みにする
+//   html-report wait-reply <ページ> [--timeout 12h] [--interval 15]
+//                                        そのページへの返事が届くまで待ち、届いたら表示して終了する
 //
+// wait-reply は、報告を公開したセッションが背景で動かす。Claude Code は、背景のコマンドが終了すると
+// セッションを再び呼び出すので、返事が届いた時点で同じセッションが続きを進められる。
 // 返事は、閲覧画面の帯の「送る」で DynamoDB に保存される（functions/api/handler.mjs の /api/inbox）。
 //   pk = "INBOX", sk = "<時刻>-<乱数>"   属性 at、text、page、status（open か done）、doneAt
 // ここからは AWS CLI でテーブルを直接読み書きする。公開（publish.mjs）と同じプロファイルを使う。
@@ -108,4 +112,92 @@ export function inbox(argv) {
   for (const item of items) console.log(`${formatItem(config, item)}\n`);
   console.log(`${items.length} 件。対応を始めた返事は html-report inbox done <id> で取り込み済みにする。`);
   return 0;
+}
+
+// ── 返事を待つ ──
+
+const PAGE = /^pages\/[a-z0-9-]{1,80}\/[a-z0-9-]{1,120}\.html$/;
+const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+// 再ログインしないと直らない失敗。待ち続けても届かないので、すぐに終了して知らせる。
+const NEEDS_LOGIN = /expired|reauthenticate|aws login|Unable to locate credentials|InvalidClientTokenId|UnrecognizedClient/i;
+
+/** ページのパス（pages/<案件>/<名前>.html）か、閲覧画面の URL（.../#/<案件>/<名前>）を、パスにそろえる。 */
+export function toPagePath(value) {
+  const text = String(value ?? '');
+  const hash = text.match(/#\/([a-z0-9-]{1,80})\/([a-z0-9-]{1,120})$/);
+  const pagePath = hash ? `pages/${hash[1]}/${hash[2]}.html` : text.replace(/^\/+/, '');
+  if (!PAGE.test(pagePath)) throw new Error(`ページの指定が違う（pages/<案件>/<名前>.html か、閲覧画面の URL を渡す）: ${text}`);
+  return pagePath;
+}
+
+/** "90m"、"12h"、"45s"、秒数だけ、のどれかをミリ秒にする。 */
+export function parseDuration(value, fallbackMs) {
+  if (value === undefined) return fallbackMs;
+  const match = String(value).match(/^(\d+(?:\.\d+)?)(s|m|h)?$/);
+  if (!match) throw new Error(`時間の指定が違う（例: 45s、90m、12h）: ${value}`);
+  return Number(match[1]) * { s: 1000, m: 60_000, h: 3_600_000 }[match[2] ?? 's'];
+}
+
+/** 時刻を、インボックスの行の名前と同じ形（20261126T051233Z）にする。 */
+const idPrefix = (ms) => `${new Date(ms).toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`;
+
+/**
+ * ページへの返事が届くまで待つ。
+ * 届いた返事は、取り込み済みにしてから返す。取り込み済みにできなかった返事（別のセッションが先に取った）は返さない。
+ *
+ * @returns { status: 'reply', replies } | { status: 'timeout' } | { status: 'error', message, needsLogin }
+ */
+export function waitReply(page, {
+  config = loadConfig(), run = runAws, now = Date.now, sleep = sleepSync,
+  timeoutMs = 12 * 3_600_000, intervalMs = 15_000, lookbackMs = 30 * 24 * 3_600_000, maxFailures = 5,
+} = {}) {
+  requireTable(config);
+  const pagePath = toPagePath(page);
+  const deadline = now() + timeoutMs;
+  // 待ち始める前に送られていた返事も拾う。読む範囲は、直近 30 日に置かれた行に限る。
+  const since = `${idPrefix(now() - lookbackMs)}-00000000`;
+  let failures = 0;
+  for (;;) {
+    try {
+      const open = listInbox({ config, run, since }).filter((item) => item.page === pagePath && item.status === 'open');
+      const replies = open.filter((item) => markDone(item.id, { config, run, now: new Date(now()) }));
+      if (replies.length) return { status: 'reply', replies };
+      failures = 0;
+    } catch (error) {
+      const needsLogin = NEEDS_LOGIN.test(error.message);
+      failures += 1;
+      // 通信の一時的な失敗は、続けて maxFailures 回になるまで待ち直す。
+      if (needsLogin || failures >= maxFailures) return { status: 'error', message: error.message, needsLogin };
+    }
+    if (now() + intervalMs > deadline) return { status: 'timeout' };
+    sleep(intervalMs);
+  }
+}
+
+export function waitReplyCommand(argv) {
+  const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const page = argv.find((arg, index) => !arg.startsWith('--') && !['--timeout', '--interval'].includes(argv[index - 1]));
+  if (!page) throw new Error('usage: html-report wait-reply <pages/案件/名前.html か閲覧画面の URL> [--timeout 12h] [--interval 15]');
+  const config = loadConfig();
+  const pagePath = toPagePath(page);
+  const timeoutMs = parseDuration(flag('--timeout'), 12 * 3_600_000);
+  const intervalMs = Math.max(parseDuration(flag('--interval'), 15_000), 5_000);
+  const result = waitReply(pagePath, { config, timeoutMs, intervalMs });
+  const url = pageUrl(config, pagePath);
+  if (result.status === 'reply') {
+    for (const reply of result.replies) {
+      console.log(`REPLY ${reply.id} ${url}`);
+      console.log(reply.text);
+      console.log('');
+    }
+    console.log('上は、ログインした本人がサイトの「送る」で送った判断の返事。取り込み済みにしてある。');
+    return 0;
+  }
+  if (result.status === 'timeout') {
+    console.log(`TIMEOUT ${url} への返事は、待った時間の中では届かなかった。あとから届いた返事は html-report inbox で読める。`);
+    return 0;
+  }
+  console.log(`ERROR 返事の確認に失敗した: ${result.message}`);
+  if (result.needsLogin) console.log('AWS の認証が切れている。ユーザーに再ログインを頼み、そのあと html-report inbox で返事を読む。');
+  return 1;
 }

@@ -214,14 +214,16 @@ export function publishFile(file, { project, slug, now = new Date(), cwd = proce
     publishedAt: now.toISOString(),
     agent: detectAgent(),
   };
+  // 判断ブロックがあるページは、サイトの上で返事を送れる。公開したセッションが返事を待てるように伝える。
+  const hasDecisions = /<fieldset\b[^>]*class="[^"]*\bdecide\b/.test(source);
   if (config.target === 's3') {
     try {
-      return { ...putS3(config, entry, source, run), entry, config };
+      return { ...putS3(config, entry, source, run), entry, config, hasDecisions };
     } catch (error) {
-      return { ...putLocal(config, entry, source), entry, config, fallbackReason: error.message };
+      return { ...putLocal(config, entry, source), entry, config, hasDecisions, fallbackReason: error.message };
     }
   }
-  return { ...putLocal(config, entry, source), entry, config };
+  return { ...putLocal(config, entry, source), entry, config, hasDecisions };
 }
 
 /**
@@ -269,6 +271,10 @@ export function publish(argv) {
   }
   console.log(`${result.existed ? 'UPDATED  ' : 'PUBLISHED'} ${result.dest}`);
   console.log(`URL       ${result.url}`);
+  // 返事を待てるのは、ページが共有サイトに載り、インボックスのテーブルが設定されているときだけ。
+  if (result.hasDecisions && result.target === 's3' && result.config.table) {
+    console.log(`WAIT      html-report wait-reply ${result.entry.path}`);
+  }
   if (open && process.platform === 'darwin') spawn('open', [result.url], { stdio: 'ignore', detached: true }).unref();
   return 0;
 }
