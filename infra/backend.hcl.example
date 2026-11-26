@@ -7,5 +7,5 @@
 bucket       = "tfstate-<アカウントID>-ap-southeast-2"
 key          = "html-report/terraform.tfstate"
 region       = "ap-southeast-2"
-profile      = "study"
+profile      = "html-report-admin"
 use_lockfile = true

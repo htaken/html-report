@@ -12,13 +12,13 @@ variable "name" {
 variable "region" {
   description = "S3、Lambda、Cognito、DynamoDB を作るリージョン。CloudFront はリージョンを持たない。"
   type        = string
-  default     = "ap-northeast-1"
+  default     = "ap-southeast-2"
 }
 
 variable "profile" {
-  description = "AWS CLI のプロファイル名。"
+  description = "Terraform が使う、管理用の AWS CLI のプロファイル名。公開用のプロファイルは publish_profile。"
   type        = string
-  default     = "study"
+  default     = "html-report-admin"
 }
 
 variable "publish_profile" {
