@@ -131,13 +131,15 @@ S3 へ送れないとき（AWS のセッション切れなど）は、ローカ�
 | 403 の差し替えのページに、どの応答ヘッダーのポリシーが付くか | `/` でも `/pages/*` でも閲覧画面の CSP（`script-src 'self'`）が付く。案内のページのスクリプトは動く | Cookie なしの `curl -D -` |
 | Cookie なしで `/pages/...` を開いたとき、CloudFront Functions と Cookie の検証のどちらが先に働くか | Cookie の検証が先（`Sec-Fetch-Dest: document` を付けても 403）。ログイン後は `/pages/...` に戻り、そこで CloudFront Functions が閲覧画面へ送る | 同上 |
 | S3 への公開と `sync` | ローカルにあった 2 枚が `pages/html-report/` に置かれ、`data/list.json` に 2 行ある | `aws s3 ls` |
+| 枠の中のページの要求に Cookie が付くか | 付く。枠の中に報告の本文が表示されている | ログイン済みの Chrome でページを開き、「完全な HTML」で保存した。枠の中身として `/pages/...` 由来の本文（見出し 7 つ）が保存された |
+| ログイン済みで `/pages/...` をタブで直接開いたとき | CloudFront Functions が `/#/<案件>/<名前>` へ送り、閲覧画面でそのページが開く | Chrome のタブの URL を `/pages/...` に変え、移動後の URL と題を読んだ |
+| Cookie なしで `/pages/...` を開いたときの戻り先 | `/auth/login` が、`state` の `next` に `/pages/...` を入れる。ログイン後は上の行の経路でそのページが開く | `curl` で `location` の `state` を復号した |
+| パスキーの登録から戻る URL（`/auth/callback?result=success`） | Cookie があれば一覧へ送る。`code` が付かない戻り方なら、形が違っても同じ分岐を通る | Chrome のタブでこの URL を開き、移動後の URL を読んだ |
 
 ## まだ確かめていないこと
 
 | 確かめる点 | 違っていた場合の対処 |
 |---|---|
-| 枠の中のページの要求に Cookie が付くか（ページの本文が枠の中に表示されるか） | 付かない場合は、枠を使わずタブで直接開く形に戻す（`page-redirect.js` の関連付けを外す） |
-| Safari とスマホで、帯の「コピー」と外部リンクが動くか | 手元の確認は Chrome だけ。動かない場合は `web/app/app.js` を直す |
-| パスキーの登録ページが、登録後に `/auth/callback?result=success` へ戻すか | 戻り方が違うと 400 の画面が出る。Cookie は発行済みなので、サイトの URL を開き直せば使える |
-| ログイン後に `/pages/...` へ戻ったとき、閲覧画面のそのページが開くか | 一覧が開く場合は、`web/public/login-required.js` で `next` を `/#/<案件>/<名前>` に直してから送る |
+| 実際のサイトで、帯の「コピー」と外部リンクの「開く」が動くか | 手元のサーバーと Chrome のヘッドレスでは動いた。動かない場合は `web/app/app.js` を直す |
+| Safari とスマホで、表示、帯の「コピー」、外部リンクが動くか | 動かない場合は `web/app/app.js` を直す |
 | Codex がルールに従い、サンドボックスの中から公開できるか | できない場合は、Codex の設定で `~/html-report-pages` と AWS CLI の実行を許可する |
