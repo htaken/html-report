@@ -3,8 +3,9 @@
 //   GET  /api/state                         { read: { "<ページのパス>": "<既読にした時刻>" }, pins: ["<案件>"] }
 //   POST /api/read  { path, read }          read が false なら未読に戻す
 //   POST /api/pin   { project, pinned }     pinned が false ならピンを外す
-//   GET  /api/inbox                         { items: [{ id, text, page, at, status, doneAt }] }  新しい順、50 件まで
+//   GET  /api/inbox                         { items: [{ id, text, page, project, at, status, doneAt }] }  新しい順、50 件まで
 //   POST /api/inbox { text, page }          判断の返事を置く。page は、返事の対象のページのパス
+//   POST /api/inbox { text, project }       依頼を置く。page を付けない。project は宛先の案件で、省略できる
 //   POST /api/inbox/done { id, done }       done が false なら、取り込み待ちに戻す
 //
 // 認証はここでは行わない。/api/* は CloudFront が署名付き Cookie を検証してから通す（infra/cdn.tf）。
@@ -13,7 +14,8 @@
 // テーブルは 1 つで、パーティションキー pk とソートキー sk を持つ。利用者は本人 1 人なので pk は固定。
 //   pk = "STATE", sk = "READ#<ページのパス>"   属性 at（既読にした時刻）
 //   pk = "STATE", sk = "PIN#<案件>"            属性 at（ピン留めした時刻）
-//   pk = "INBOX", sk = "<時刻>-<乱数>"         属性 at（置いた時刻）、text、page、status（open か done）、doneAt
+//   pk = "INBOX", sk = "<時刻>-<乱数>"         属性 at（置いた時刻）、text、status（open か done）、doneAt、
+//                                              page（返事のとき）、project（依頼で宛先を指定したとき）
 //
 // インボックスの行は、Mac の html-report コマンドも AWS CLI で直接読み書きする
 // （skills/html-report/scripts/inbox.mjs）。属性の名前と値の形は、両方で合わせる。
@@ -95,6 +97,7 @@ export function createHandler({
     id: item.sk,
     text: item.text ?? '',
     page: item.page ?? '',
+    project: item.project ?? '',
     at: item.at ?? '',
     status: item.status === 'done' ? 'done' : 'open',
     doneAt: item.doneAt ?? '',
@@ -106,13 +109,22 @@ export function createHandler({
   }
 
   async function addInbox(event) {
-    const { text, page } = parseBody(event, 16384);
+    const { text, page, project } = parseBody(event, 16384);
     if (typeof text !== 'string' || !text.trim() || text.length > TEXT_MAX) throw new BadRequest(`text は 1 字以上 ${TEXT_MAX} 字以下にする`);
-    if (typeof page !== 'string' || !PAGE_PATH.test(page)) throw new BadRequest('page の形が違う');
+    // page があれば、そのページへの返事。なければ依頼で、宛先の案件（project）を付けられる。
+    const target = {};
+    if (page !== undefined) {
+      if (typeof page !== 'string' || !PAGE_PATH.test(page)) throw new BadRequest('page の形が違う');
+      if (project !== undefined) throw new BadRequest('page と project は同時に指定しない');
+      target.page = page;
+    } else if (project !== undefined && project !== '') {
+      if (typeof project !== 'string' || !PROJECT.test(project)) throw new BadRequest('project の形が違う');
+      target.project = project;
+    }
     const at = new Date(now()).toISOString();
     // 2026-11-26T05:12:33.123Z → 20261126T051233Z
     const id = `${at.slice(0, 19).replace(/[-:]/g, '')}Z-${randomId()}`;
-    await store.put(INBOX, id, { at, text: text.trim(), page, status: 'open' });
+    await store.put(INBOX, id, { at, text: text.trim(), ...target, status: 'open' });
     return json(200, { id, at });
   }
 

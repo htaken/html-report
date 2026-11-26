@@ -53,8 +53,8 @@ html-report publish /tmp/report.html                 # 検査してから公開�
 html-report build /tmp/report.html /tmp/full.html    # 公開せずに 1 枚の HTML に書き出す
 html-report sync                                     # ローカルにだけあるページを S3 へ送る
 html-report where                                    # 公開先を表示する
-html-report inbox                                    # サイトで送られた判断の返事のうち、取り込み待ちのものを表示する
-html-report inbox done <id>                          # 返事を取り込み済みにする
+html-report inbox                                    # サイトで送られた判断の返事と依頼のうち、取り込み待ちのものを表示する
+html-report inbox done <id>                          # 返事か依頼を取り込み済みにする
 html-report wait-reply <pages/案件/名前.html>        # そのページへの返事が届くまで待つ（エージェントが背景で動かす）
 ```
 

@@ -3,6 +3,7 @@
 // 読むもの:
 //   /data/list.json  公開コマンド（html-report publish）が書く、ページの一覧
 //   /api/state       既読とピン（functions/api）。端末をまたいで同じ内容になる
+//   /api/inbox       インボックス。サイトから送った判断の返事と依頼。Mac の html-report inbox が取り込む
 //
 // URL の # の後ろで画面を切り替える。
 //   #/                    一覧
@@ -27,6 +28,7 @@
     synced: false,     // API に保存できているか。false の間は、この端末の localStorage にだけ保存する
     unreadOnly: false,
     current: null,     // 閲覧中のページのパス
+    inbox: [],         // 取り込み待ちの返事と依頼
   };
 
   // ── 通信 ──
@@ -219,6 +221,91 @@
     if (!shown) root.append(el('p', 'empty', '未読のページはありません。'));
   }
 
+  // ── インボックス ──
+
+  /** 取り込み待ちの返事と依頼を読み直す。読めなくても、一覧と閲覧はそのまま使える。 */
+  async function loadInbox() {
+    try {
+      const response = await request('/api/inbox', {}, { loginOn403: false });
+      if (!response.ok) throw new Error(`/api/inbox が ${response.status} を返した`);
+      const { items } = await response.json();
+      model.inbox = (Array.isArray(items) ? items : []).filter((item) => item.status === 'open');
+    } catch {
+      model.inbox = [];
+    }
+    renderInbox();
+  }
+
+  function renderInbox() {
+    const count = $('inbox-count');
+    count.textContent = String(model.inbox.length);
+    count.hidden = !model.inbox.length;
+    count.setAttribute('aria-label', `取り込み待ち ${model.inbox.length} 件`);
+
+    // 宛先の選択肢は、公開済みのページがある案件。選んでいた値は保つ。
+    const select = $('request-project');
+    const chosen = select.value;
+    const projects = [...new Set(model.pages.map((page) => page.project))].sort();
+    select.replaceChildren(new Option('指定なし', ''), ...projects.map((name) => new Option(name, name)));
+    if (projects.includes(chosen)) select.value = chosen;
+
+    const list = $('inbox-items');
+    list.replaceChildren();
+    if (!model.inbox.length) {
+      const empty = el('li', 'inbox-item');
+      empty.append(el('p', 'inbox-text', '取り込み待ちの返事と依頼はありません。'));
+      list.append(empty);
+      return;
+    }
+    for (const item of model.inbox) {
+      const row = el('li', 'inbox-item');
+      const head = el('div', 'inbox-item-head');
+      const time = new Date(item.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      if (item.page) {
+        const page = model.pages.find((p) => p.path === item.page);
+        const link = el('a', '', page?.title || item.page);
+        const match = item.page.match(/^pages\/([a-z0-9-]{1,80})\/([a-z0-9-]{1,120})\.html$/);
+        if (match) link.href = `#/${match[1]}/${match[2]}`;
+        head.append(el('span', '', '返事'), link);
+      } else {
+        head.append(el('span', '', `依頼　宛先: ${item.project || '指定なし'}`));
+      }
+      head.append(el('span', '', time));
+      const cancel = el('button', 'quiet-button', '取り消す');
+      cancel.type = 'button';
+      cancel.addEventListener('click', async () => {
+        cancel.disabled = true;
+        try {
+          await post('/api/inbox/done', { id: item.id });
+        } catch {
+          showStatus('取り消せませんでした。時間をおいて、もう一度試してください。');
+        }
+        await loadInbox();
+      });
+      head.append(cancel);
+      row.append(head, el('p', 'inbox-text', item.text));
+      list.append(row);
+    }
+  }
+
+  $('request-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = $('request-text').value.trim();
+    if (!text) return;
+    const project = $('request-project').value;
+    $('request-send').disabled = true;
+    $('request-status').textContent = '';
+    try {
+      await post('/api/inbox', project ? { text, project } : { text });
+      $('request-text').value = '';
+      $('request-status').textContent = '依頼を送りました。Mac のセッションで「インボックスを見て」と頼むと取り込まれます。';
+      await loadInbox();
+    } catch {
+      $('request-status').textContent = '送れませんでした。時間をおいて、もう一度試してください。';
+    }
+    $('request-send').disabled = false;
+  });
+
   // ── 閲覧 ──
 
   // 帯に出している文面。「コピー」と「送る」は、表示の文字列ではなくこの値を使う。
@@ -275,6 +362,8 @@
     $('viewer').hidden = true;
     $('list-view').hidden = false;
     renderList();
+    // 一覧に戻るたびに読み直す。Mac が取り込んだ返事と依頼が、取り込み待ちから消える。
+    loadInbox();
   }
 
   function route() {
@@ -355,6 +444,7 @@
       $('notice-text').textContent = '返事を送りました。';
       // ページ側の表示を「送りました」に変える。ページを切り替えていたら知らせない。
       if (model.current === page) frame.contentWindow?.postMessage({ source: 'html-report', type: 'sent' }, '*');
+      loadInbox();
     } catch {
       $('notice-send').disabled = false;
       $('notice-send').textContent = '送れませんでした。もう一度送る';

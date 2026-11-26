@@ -124,6 +124,7 @@ test('返事を置くと、取り込み待ちとして新しい順に返る', as
     id: '20261126T000000Z-00000001',
     text: 'D1 は、推奨のとおりで進めてください。',
     page: PAGE,
+    project: '',
     at: '2026-11-26T00:00:00.000Z',
     status: 'open',
     doneAt: '',
@@ -152,9 +153,25 @@ test('形の違う返事は 400 で断り、保存しない', async () => {
   assert.equal((await call('POST', '/api/inbox', { text: '   ', page: PAGE })).status, 400);
   assert.equal((await call('POST', '/api/inbox', { text: 'あ'.repeat(4001), page: PAGE })).status, 400);
   assert.equal((await call('POST', '/api/inbox', { text: '返事', page: '../secret' })).status, 400);
-  assert.equal((await call('POST', '/api/inbox', { text: '返事' })).status, 400);
+  assert.equal((await call('POST', '/api/inbox', { text: '依頼', project: 'Bad Name' })).status, 400);
+  assert.equal((await call('POST', '/api/inbox', { text: '返事', page: PAGE, project: 'html-report' })).status, 400);
   assert.equal((await call('POST', '/api/inbox/done', { id: 'READ#x' })).status, 400);
   assert.equal(store.items.size, 0);
   // 4000 字の日本語は、本文の上限に収まる。
   assert.equal((await call('POST', '/api/inbox', { text: 'あ'.repeat(4000), page: PAGE })).status, 200);
+});
+
+test('ページを付けない依頼を置ける。宛先の案件は省略できる', async () => {
+  const { call } = setup();
+  assert.equal((await call('POST', '/api/inbox', { text: 'README の手順を見直して', project: 'html-report' })).status, 200);
+  const [item] = (await call('GET', '/api/inbox')).body.items;
+  assert.deepEqual([item.text, item.page, item.project, item.status], ['README の手順を見直して', '', 'html-report', 'open']);
+});
+
+test('宛先のない依頼も置ける', async () => {
+  const { call } = setup();
+  assert.equal((await call('POST', '/api/inbox', { text: '来週の予定を整理して' })).status, 200);
+  assert.equal((await call('POST', '/api/inbox', { text: '宛先は空文字', project: '' })).status, 200);
+  const { items } = (await call('GET', '/api/inbox')).body;
+  assert.deepEqual(items.map((item) => [item.page, item.project]), [['', ''], ['', '']]);
 });

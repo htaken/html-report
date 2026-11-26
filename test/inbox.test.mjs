@@ -67,7 +67,9 @@ test('設定に table がない、または公開先がローカルなら、理�
 test('返事は、閲覧画面の URL を付けて表示する', () => {
   assert.equal(pageUrl(config, PAGE), 'https://d111.cloudfront.net/#/html-report/2026-11-26-inbox-design');
   const text = formatItem(config, { id: '20261126T051233Z-00000001', status: 'open', page: PAGE, text: 'D2 範囲: 自由な依頼も\nほかは推奨のとおり' });
-  assert.equal(text, '[20261126T051233Z-00000001] 取り込み待ち  https://d111.cloudfront.net/#/html-report/2026-11-26-inbox-design\n  D2 範囲: 自由な依頼も\n  ほかは推奨のとおり');
+  assert.equal(text, '[20261126T051233Z-00000001] 取り込み待ち  返事  https://d111.cloudfront.net/#/html-report/2026-11-26-inbox-design\n  D2 範囲: 自由な依頼も\n  ほかは推奨のとおり');
+  assert.equal(formatItem(config, { id: 'x', status: 'open', page: '', project: 'kadobo', text: '手順を見直して' }), '[x] 取り込み待ち  依頼  宛先の案件: kadobo\n  手順を見直して');
+  assert.equal(formatItem(config, { id: 'x', status: 'done', page: '', project: '', text: 'a' }), '[x] 取り込み済み  依頼  宛先の案件: 指定なし\n  a');
 });
 
 // ── 返事を待つ ──

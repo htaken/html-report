@@ -1,14 +1,16 @@
-// インボックス。サイトの上で送られた「判断の返事」を、Mac から読む。
+// インボックス。サイトの上で送られた「判断の返事」と「依頼」を、Mac から読む。
 //
-//   html-report inbox [--all] [--json]   取り込み待ちの返事を表示する。--all は取り込み済みも含める
-//   html-report inbox done <id>          返事を取り込み済みにする
+//   html-report inbox [--all] [--json]   取り込み待ちの返事と依頼を表示する。--all は取り込み済みも含める
+//   html-report inbox done <id>          返事か依頼を取り込み済みにする
 //   html-report wait-reply <ページ> [--timeout 12h] [--interval 15]
 //                                        そのページへの返事が届くまで待ち、届いたら表示して終了する
 //
 // wait-reply は、報告を公開したセッションが背景で動かす。Claude Code は、背景のコマンドが終了すると
 // セッションを再び呼び出すので、返事が届いた時点で同じセッションが続きを進められる。
-// 返事は、閲覧画面の帯の「送る」で DynamoDB に保存される（functions/api/handler.mjs の /api/inbox）。
-//   pk = "INBOX", sk = "<時刻>-<乱数>"   属性 at、text、page、status（open か done）、doneAt
+// 返事は閲覧画面の帯の「送る」で、依頼は一覧の画面の入力欄で、DynamoDB に保存される
+// （functions/api/handler.mjs の /api/inbox）。
+//   pk = "INBOX", sk = "<時刻>-<乱数>"   属性 at、text、status（open か done）、doneAt、
+//                                         page（返事のとき）、project（依頼で宛先を指定したとき）
 // ここからは AWS CLI でテーブルを直接読み書きする。公開（publish.mjs）と同じプロファイルを使う。
 import { awsFlags, loadConfig, runAws } from './publish.mjs';
 
@@ -27,6 +29,7 @@ const fromItem = (item) => ({
   at: item.at?.S ?? '',
   text: item.text?.S ?? '',
   page: item.page?.S ?? '',
+  project: item.project?.S ?? '',
   status: item.status?.S === 'done' ? 'done' : 'open',
   doneAt: item.doneAt?.S ?? '',
 });
@@ -85,9 +88,11 @@ export function pageUrl(config, page) {
   return match ? `${config.siteUrl}/#/${match[1]}/${match[2]}` : page;
 }
 
-/** 1 件の返事を、エージェントが読む形の文字列にする。 */
+/** 1 件の返事か依頼を、エージェントが読む形の文字列にする。 */
 export function formatItem(config, item) {
-  const head = `[${item.id}] ${item.status === 'done' ? '取り込み済み' : '取り込み待ち'}  ${pageUrl(config, item.page)}`;
+  // page があれば、そのページへの返事。なければ依頼で、宛先の案件が付いている場合がある。
+  const target = item.page ? `返事  ${pageUrl(config, item.page)}` : `依頼  宛先の案件: ${item.project || '指定なし'}`;
+  const head = `[${item.id}] ${item.status === 'done' ? '取り込み済み' : '取り込み待ち'}  ${target}`;
   return `${head}\n${item.text.split('\n').map((line) => `  ${line}`).join('\n')}`;
 }
 
@@ -106,11 +111,11 @@ export function inbox(argv) {
     return 0;
   }
   if (!items.length) {
-    console.log(all ? 'インボックスは空です。' : '取り込み待ちの返事はありません。');
+    console.log(all ? 'インボックスは空です。' : '取り込み待ちの返事と依頼はありません。');
     return 0;
   }
   for (const item of items) console.log(`${formatItem(config, item)}\n`);
-  console.log(`${items.length} 件。対応を始めた返事は html-report inbox done <id> で取り込み済みにする。`);
+  console.log(`${items.length} 件。対応を始めたものは html-report inbox done <id> で取り込み済みにする。`);
   return 0;
 }
 

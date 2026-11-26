@@ -20,6 +20,22 @@
     </div>
   </header>
   <p id="status" class="status" role="status" hidden></p>
+  <!-- インボックス。エージェントへの依頼を送り、まだ取り込まれていない返事と依頼を確かめる。 -->
+  <details id="inbox" class="inbox">
+    <summary>依頼を送る <span id="inbox-count" class="count" hidden></span></summary>
+    <form id="request-form" class="request">
+      <label class="field-label" for="request-text">エージェントへの依頼</label>
+      <textarea id="request-text" rows="3" maxlength="4000" required></textarea>
+      <div class="request-row">
+        <label class="field-label" for="request-project">宛先の案件</label>
+        <select id="request-project"><option value="">指定なし</option></select>
+        <button type="submit" id="request-send" class="primary">送る</button>
+      </div>
+      <p id="request-status" class="request-status" role="status"></p>
+    </form>
+    <h2 class="inbox-head">取り込み待ち</h2>
+    <ul id="inbox-items" class="pages"></ul>
+  </details>
   <main id="projects" aria-live="polite"></main>
 </div>
 

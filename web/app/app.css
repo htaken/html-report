@@ -59,6 +59,24 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 .page.read .page-title { font-weight: 400; color: var(--sub); }
 .page-meta { font-size: 12.5px; color: var(--mut); font-variant-numeric: tabular-nums; }
 
+/* ── インボックス ── */
+.inbox { margin: 12px 0 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 0 14px; }
+.inbox > summary { cursor: pointer; padding: 10px 0; font-weight: 700; font-size: 14px; }
+.inbox[open] { padding-bottom: 14px; }
+.field-label { display: block; font-size: 12.5px; color: var(--mut); margin-bottom: 2px; }
+.request textarea { width: 100%; font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: vertical; background: #fff; }
+.request-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 8px; }
+.request-row .field-label { margin: 0; }
+.request-row select { font: inherit; font-size: 14px; color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: #fff; max-width: 100%; }
+.request-row .primary { margin-left: auto; }
+.request-status { margin: 6px 0 0; font-size: 13px; color: var(--sub); min-height: 1.3em; }
+.inbox-head { margin: 14px 0 6px; font-size: 13px; color: var(--mut); font-weight: 700; }
+.inbox-item { padding: 10px 12px; }
+.inbox-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12.5px; color: var(--mut); }
+.inbox-item-head a { overflow-wrap: anywhere; }
+.inbox-item-head .quiet-button { margin-left: auto; }
+.inbox-text { margin: 4px 0 0; font-size: 13.5px; color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6.8em; overflow-y: auto; }
+
 /* ── 閲覧 ── */
 #viewer { height: 100dvh; display: flex; flex-direction: column; }
 .viewer-bar {
