@@ -24,7 +24,7 @@ variable "profile" {
 variable "publish_profile" {
   description = <<-EOT
     html-report publish と html-report inbox が使う AWS CLI のプロファイル名。
-    publisher.tf の IAM ユーザーでログインする（README.md の「公開用のログイン」）。
+    publisher.tf の IAM ユーザーのアクセスキーを入れる（README.md の「公開用のアクセスキー」）。
   EOT
   type        = string
   default     = "html-report"

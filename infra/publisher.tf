@@ -1,15 +1,16 @@
 # html-report publish と html-report inbox が使う IAM ユーザー。
 #
-# ルートユーザーの aws login は 12 時間で切れ、ルートユーザーはログインが続く長さを変えられない。
-# IAM ユーザーは、この長さを 1 時間から 90 日の間で設定できる
-# （https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_signin-duration.html）。
-# 公開には、このユーザーでログインしたプロファイル（var.publish_profile）を使う。
+# 公開のたびに管理用のログインを要らなくするため、このユーザーのアクセスキーを使う。
+# 公開には、キーを入れたプロファイル（var.publish_profile）を使う。
 #
-# Terraform が作るのはユーザーと権限まで。パスワード、MFA、ログインが続く長さは手で設定する
-# （README.md の「公開用のログイン」）。Terraform でパスワードを作ると、state にパスワードが残るため。
+# Terraform が作るのはユーザーと権限まで。キーは手で作る（README.md の「公開用のアクセスキー」）。
+# Terraform でキーを作ると、state に秘密の値が残るため。
 
 resource "aws_iam_user" "publisher" {
   name = "${var.name}-publisher"
+
+  # キーは Terraform の外で作るので、true にしておかないと、キーのあるユーザーを destroy できない。
+  force_destroy = true
 }
 
 data "aws_iam_policy_document" "publisher" {
@@ -51,11 +52,4 @@ resource "aws_iam_user_policy" "publisher" {
   name   = "publish"
   user   = aws_iam_user.publisher.name
   policy = data.aws_iam_policy_document.publisher.json
-}
-
-# IAM ユーザーが aws login を使うのに要る権限
-# （https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html の Prerequisites）。
-resource "aws_iam_user_policy_attachment" "publisher_login" {
-  user       = aws_iam_user.publisher.name
-  policy_arn = "arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess"
 }

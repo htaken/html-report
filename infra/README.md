@@ -20,14 +20,14 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
 
 1. AWS にログインし、アカウントを確かめる。
    ```sh
-   aws login --profile study
-   aws sts get-caller-identity --profile study
+   aws login --profile <管理用のプロファイル>
+   aws sts get-caller-identity --profile <管理用のプロファイル>
    ```
 2. 設定の 2 ファイルを作る。どちらも git には入らない。
    ```sh
    cd infra
    cp backend.hcl.example backend.hcl            # バケット名のアカウント ID を直す
-   cp terraform.tfvars.example terraform.tfvars  # owner_email を自分のメールアドレスにする
+   cp terraform.tfvars.example terraform.tfvars  # owner_email を自分のメールアドレスに、profile と region を自分のものにする
    ```
 3. 初期化して、作られるものを確かめてから作る。CloudFront の作成に数分かかる。
    ```sh
@@ -35,7 +35,7 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
    terraform plan
    terraform apply
    ```
-4. 公開コマンドの送り先を S3 に切り替える。設定の `profile` は `html-report` になるので、先に下の「公開用のログイン」を済ませる。
+4. 公開コマンドの送り先を S3 に切り替える。設定の `profile` は `html-report` になるので、先に下の「公開用のアクセスキー」を済ませる。
    ```sh
    mkdir -p ~/.config/html-report
    terraform output -raw html_report_config > ~/.config/html-report/config.json
@@ -49,25 +49,35 @@ html-report の置き場を AWS に作る Terraform。作るのは次のもの�
    ```
    次のログインのあと、パスキーの登録ページへ進む。
 
-## 公開用のログイン
+## 公開用のアクセスキー
 
-`html-report publish` と `html-report inbox` は、`publisher.tf` が作る IAM ユーザー `html-report-publisher` でログインしたプロファイル `html-report` を使う。
-ルートユーザーの `aws login` は 12 時間で切れ、ルートユーザーはこの長さを変えられない。IAM ユーザーは 90 日まで延ばせる（[Update the sign-in duration for an IAM user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_signin-duration.html)）。
-Terraform と、このファイルのほかのコマンドは `study` プロファイルを使う。
+`html-report publish` と `html-report inbox` は、`publisher.tf` が作る IAM ユーザー `html-report-publisher` のアクセスキーを、プロファイル `html-report`（`publish_profile`）で使う。
+キーには期限がないので、公開のたびのログインは要らない。Terraform と、このファイルのほかのコマンドは、管理用のプロファイル（`terraform.tfvars` の `profile`）を使う。
 
-このユーザーにできるのは、`pages/*` と `data/list.json` の読み書き、インボックスの行（`pk` が `INBOX`）の読み取りと更新、`aws login` だけ。
+このユーザーにできるのは、`pages/*` と `data/list.json` の読み書きと、インボックスの行（`pk` が `INBOX`）の読み取りと更新だけ。画面のファイルの上書き、ページの削除、既読とピンの行の読み取りはできない。
 
-1. AWS の画面で IAM のユーザー `html-report-publisher` を開き、コンソールへのアクセスを有効にしてパスワードを決め、MFA を割り当てる。パスワードを Terraform で作ると state に残るので、手で決める。
-2. ログインが続く長さを 90 日（7,776,000 秒）にする。このオプションは AWS CLI 2.36.15 にはなく、2.42.4 にはある。
+キーは Terraform で作らない。Terraform で作ると、state に秘密の値が残るため。
+
+1. キーを作り、プロファイル `html-report` に入れる。
    ```sh
-   aws iam update-login-profile --user-name html-report-publisher --max-signin-session-duration 7776000 --profile study
+   aws iam create-access-key --user-name html-report-publisher --profile <管理用のプロファイル>
+   aws configure set aws_access_key_id <AccessKeyId> --profile html-report
+   aws configure set aws_secret_access_key <SecretAccessKey> --profile html-report
+   aws configure set region <リージョン> --profile html-report
    ```
-3. IAM ユーザーでログインする。ブラウザの画面では、`html-report-publisher` でサインインしたセッションを選ぶ。
+2. 確かめる。
    ```sh
-   aws login --profile html-report
    aws sts get-caller-identity --profile html-report   # Arn の末尾が user/html-report-publisher になる
+   html-report where
    ```
-4. 90 日たってログインが切れたら、3 をもう一度行う。切れている間に公開したページはローカルに置かれ、`html-report sync` で S3 へ送れる。
+3. キーを取り替えるとき、またはキーが漏れたときは、新しいキーで 1 をやり直してから、古いキーを消す。
+   ```sh
+   aws iam list-access-keys --user-name html-report-publisher --profile <管理用のプロファイル>
+   aws iam delete-access-key --user-name html-report-publisher --access-key-id <古い AccessKeyId> --profile <管理用のプロファイル>
+   ```
+
+IAM ユーザーにパスワードを設定できるアカウントでは、`aws login` で入り、ログインが続く長さを 90 日まで延ばす方法も使える（[Update the sign-in duration for an IAM user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_signin-duration.html)）。
+今のアカウントは、組織のポリシーが `iam:CreateLoginProfile` を拒否するので、この方法を使えない。
 
 ## メールのコードが使えないとき
 
@@ -132,11 +142,11 @@ terraform destroy
 
 | 症状 | 確かめること |
 |---|---|
-| ログインしても、ログインの案内に戻る | `auth` の Lambda が 403 を返していないか。CloudFront は 403 をすべて案内のページに差し替える。`aws logs tail /aws/lambda/html-report-auth --profile study` でログを見る |
+| ログインしても、ログインの案内に戻る | `auth` の Lambda が 403 を返していないか。CloudFront は 403 をすべて案内のページに差し替える。`aws logs tail /aws/lambda/html-report-auth --profile <管理用のプロファイル>` でログを見る |
 | ログインの画面で「redirect_mismatch」と出る | `aws_cognito_user_pool_client.site` の `callback_urls` と、`terraform output site_url` のドメインが一致しているか |
 | メールのコードが届かない | 迷惑メールのフォルダを確かめる。届かなければ、上の「メールのコードが使えないとき」で SES に切り替える |
-| ページが「見つかりません」になる | `aws s3 ls s3://$(terraform output -raw bucket)/pages/ --recursive --profile study` で、ページが置かれているか |
-| 既読が端末間で同期されない | 一覧の上に注意書きが出ていれば、`/api/state` が失敗している。`aws logs tail /aws/lambda/html-report-api --profile study` でログを見る |
+| ページが「見つかりません」になる | `aws s3 ls s3://$(terraform output -raw bucket)/pages/ --recursive --profile <管理用のプロファイル>` で、ページが置かれているか |
+| 既読が端末間で同期されない | 一覧の上に注意書きが出ていれば、`/api/state` が失敗している。`aws logs tail /aws/lambda/html-report-api --profile <管理用のプロファイル>` でログを見る |
 
 ## 秘密鍵と state
 

@@ -42,7 +42,7 @@ Mac / スマホのブラウザ                             │  index.html app/ 
 
 1. エージェントが `html-report new-page` で本文だけのファイルを作り、内容を書く。
 2. `html-report publish` が、本文にスタイルとスクリプトを付けて 1 枚の HTML に組み立て（`new-page.mjs` の `assemble`）、検査する。NG があれば送らない。
-3. `aws s3 cp` で `pages/<案件>/<日付>-<名前>.html` に置く。使うのは公開用の IAM ユーザーのプロファイル（`infra/publisher.tf`、`infra/README.md` の「公開用のログイン」）。
+3. `aws s3 cp` で `pages/<案件>/<日付>-<名前>.html` に置く。使うのは公開用の IAM ユーザーのアクセスキー（`infra/publisher.tf`、`infra/README.md` の「公開用のアクセスキー」）。
 4. `data/list.json` を読み、1 行足して書き戻す。同じ Mac の上での同時公開は `mkdir` の鍵で順番にする。
 5. 閲覧画面の URL（`https://<ドメイン>/#/<案件>/<日付>-<名前>`）を出力する。
 
