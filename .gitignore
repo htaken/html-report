@@ -10,3 +10,8 @@ dist/
 *.zip
 *.pem
 .build/
+
+# 手元の秘密情報
+.env
+.env.*
+.claude/settings.local.json
