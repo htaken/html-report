@@ -58,9 +58,27 @@ export function parseFragment(source) {
   return { title: meta.title ?? '', triage: (meta.triage ?? 'required').toLowerCase(), figures: (meta.figures ?? 'required').toLowerCase(), body: source.slice(m[0].length) };
 }
 
+/** 図を拡大してよい上限の倍率。report.css の「図の大きさ」と対になる。 */
+export const FIG_MAX_SCALE = 1.3;
+
+/**
+ * figure の中の SVG に、viewBox の幅の FIG_MAX_SCALE 倍の width 属性を付ける。
+ * report.css が .fig svg を width:auto; max-width:100% にするので、図は枠に合わせて縮み、拡大は上限で止まる。
+ * width 属性を書き手が付けた SVG はそのままにする。
+ */
+export function sizeFigures(body) {
+  return body.replace(/<figure\b[\s\S]*?<\/figure>/gi, (fig) => fig.replace(/<svg\b([^>]*)>/gi, (tag, attrs) => {
+    if (/\swidth\s*=/i.test(attrs)) return tag;
+    const vb = attrs.match(/\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+[\d.]+\s*["']/i);
+    if (!vb) return tag;
+    return `<svg width="${Math.round(Number(vb[1]) * FIG_MAX_SCALE)}"${attrs}>`;
+  }));
+}
+
 /** 本文ファイルから、スタイルとスクリプトを埋め込んだ公開用の HTML を組み立てる。 */
 export function assemble(source) {
-  const { title, triage, figures, body } = parseFragment(source);
+  const { title, triage, figures, body: raw } = parseFragment(source);
+  const body = sizeFigures(raw);
   // </script> がスクリプトの途中に現れると、そこで要素が閉じてしまう。
   const script = asset('report.js').trim().replace(/<\/script/gi, '<\\/script');
   return `<!doctype html>
@@ -112,15 +130,15 @@ figures: required
     <p class="lead">【見本】この節で言いたいことを一文で書く。</p>
     <figure class="fig">
       <!-- 横長の図（fig-wide）は PC 用。スマホでは同じ内容の縦長の図（fig-tall）に切り替わる。 -->
-      <svg class="fig-wide" viewBox="0 0 640 132" role="img" aria-label="【見本】図が示す内容を一文で書く">
-        <rect class="s-tile" x="8" y="20" width="180" height="92" rx="12"/>
-        <text class="on-light" x="98" y="72" font-size="16" font-weight="700" text-anchor="middle">脇役は白いタイル</text>
-        <path class="s-arrow" d="M200,58 L214,66 L200,74 Z"/>
-        <rect class="s-2" x="226" y="20" width="180" height="92" rx="12"/>
-        <text class="on-light" x="316" y="72" font-size="16" font-weight="700" text-anchor="middle">段階は淡→濃</text>
-        <path class="s-arrow" d="M418,58 L432,66 L418,74 Z"/>
-        <rect class="s-deep" x="444" y="20" width="188" height="92" rx="12"/>
-        <text class="on-deep" x="538" y="72" font-size="16" font-weight="700" text-anchor="middle">主役は濃い面</text>
+      <svg class="fig-wide" viewBox="0 0 860 132" role="img" aria-label="【見本】図が示す内容を一文で書く">
+        <rect class="s-tile" x="10" y="20" width="246" height="92" rx="12"/>
+        <text class="on-light" x="133" y="72" font-size="16" font-weight="700" text-anchor="middle">脇役は白いタイル</text>
+        <path class="s-arrow" d="M274,58 L288,66 L274,74 Z"/>
+        <rect class="s-2" x="306" y="20" width="246" height="92" rx="12"/>
+        <text class="on-light" x="429" y="72" font-size="16" font-weight="700" text-anchor="middle">段階は淡→濃</text>
+        <path class="s-arrow" d="M570,58 L584,66 L570,74 Z"/>
+        <rect class="s-deep" x="602" y="20" width="248" height="92" rx="12"/>
+        <text class="on-deep" x="726" y="72" font-size="16" font-weight="700" text-anchor="middle">主役は濃い面</text>
       </svg>
       <svg class="fig-tall" viewBox="0 0 340 248" role="img" aria-label="【見本】図が示す内容を一文で書く">
         <rect class="s-tile" x="40" y="8" width="260" height="60" rx="12"/>

@@ -82,3 +82,15 @@
 @media (min-width:46.0625rem){
   .tri,.reply{-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
 }
+
+/* ══ 図の大きさ ══
+   brief.css は SVG を枠の幅いっぱいに伸ばし（svg{width:100%}）、620px で横長と縦長を切り替える。
+   そのままだと、620px の直前は縦長の図が 1.6 倍に膨らみ、直後は横長の図が 0.7 倍に縮む。
+   assemble() が図の SVG に viewBox の 1.3 倍の width 属性を付けるので、ここで width:auto にすると
+   図は枠より狭ければ縮み、広くても 1.3 倍で止まる。横長と縦長の切り替えは図の枠の内側の幅で決め、
+   幅 860 の横長の図が 0.8 倍まで縮んだところ（688px、画面の幅では約 768px）で縦長に替える。 */
+.fig{container-type:inline-size}
+.fig svg{width:auto;max-width:100%;margin-inline:auto}
+.fig .fig-wide{display:block}
+.fig .fig-tall{display:none}
+@container (max-width:688px){.fig .fig-wide{display:none}.fig .fig-tall{display:block}}

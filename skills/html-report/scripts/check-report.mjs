@@ -96,6 +96,24 @@ export function checkReport(source) {
       if (width > 346 && smallest < 9) small.push(`viewBox 幅 ${width} の図は文字が約 ${smallest.toFixed(1)} px`);
     }
   }
+  // ── NG: 横長と縦長の図の幅と文字の大きさ（report.css「図の大きさ」） ──
+  // 図は枠より広ければ 1.3 倍まで拡大され、狭ければ縮む。横長の図は描画の幅が最大 860 px、
+  // 縦長の図はスマホで約 310 px になるので、viewBox をその幅に合わせると文字が書いたとおりの大きさに近づく。
+  const sizing = [];
+  for (const fig of body.matchAll(/<figure\b[\s\S]*?<\/figure>/gi)) {
+    for (const svg of fig[0].matchAll(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/gi)) {
+      const kind = svg[1].match(/\bclass\s*=\s*["'][^"']*\b(fig-wide|fig-tall)\b/i)?.[1];
+      const width = Number(svg[1].match(/\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/i)?.[1]);
+      if (!kind || !width) continue;
+      const [lo, hi, minFont] = kind === 'fig-wide' ? [820, 900, 12] : [320, 360, 11];
+      if (width < lo || width > hi) sizing.push(`${kind} の viewBox の幅が ${width}。${lo}〜${hi} にする（横長は 860、縦長は 340 が目安）`);
+      const sizes = [...svg[2].matchAll(/font-size\s*[=:]\s*["']?([\d.]+)/gi)].map((m) => Number(m[1]));
+      const smallest = Math.min(...sizes);
+      if (smallest < minFont) sizing.push(`${kind} に ${smallest} px の文字がある。${minFont} px 以上にする`);
+    }
+  }
+  if (sizing.length) ng.push(`図の大きさの規則に合わない箇所が ${sizing.length} 個ある（${sizing[0]}）`);
+
   if (small.length) warn.push(`スマホの幅で文字が 9 px 未満になる図が ${small.length} 個ある（${small[0]}）。横長の図に class="fig-wide" を付け、同じ figure に縦長の図（class="fig-tall"、viewBox の幅は 340 前後）を並べる`);
 
   // ── WARN: 読み直す箇所 ──

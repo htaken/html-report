@@ -32,7 +32,8 @@ figures: required
     <h2>節の見出し</h2>
     <p class="lead">この節で言いたいことを一文で書く。</p>
     <figure class="fig">
-      <svg viewBox="0 0 640 132" role="img" aria-label="図が示す内容">…</svg>
+      <svg class="fig-wide" viewBox="0 0 860 132" role="img" aria-label="図が示す内容">…</svg>
+      <svg class="fig-tall" viewBox="0 0 340 248" role="img" aria-label="図が示す内容">…</svg>
       <figcaption>図の題</figcaption>
     </figure>
     <div class="table-wrap"><table>

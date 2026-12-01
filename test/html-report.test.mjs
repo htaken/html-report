@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { checkSource } from '../skills/html-report/scripts/check.mjs';
 import { checkReport } from '../skills/html-report/scripts/check-report.mjs';
-import { assemble, bodySkeleton, dateWithWeekday, isFragment, reportSkeleton } from '../skills/html-report/scripts/new-page.mjs';
+import { assemble, bodySkeleton, dateWithWeekday, isFragment, reportSkeleton, sizeFigures } from '../skills/html-report/scripts/new-page.mjs';
 import { loadConfig, publishFile, slugify } from '../skills/html-report/scripts/publish.mjs';
 
 // テストは利用者の設定（~/.config/html-report/config.json）を読まない。読むと、公開先が S3 のときに本番のサイトへページを置く。
@@ -110,10 +110,28 @@ test('効果の表現、否定対比、前置きは WARN', () => {
 
 test('横長の図だけでスマホ用の図がないと WARN', () => {
   // brief.css のコメントにも <svg class="fig-tall" という文字列があるので、viewBox まで含めて本文の図だけを指す。
-  const wideOnly = clean.replace(/<svg class="fig-tall" viewBox="0 0 340 248"[\s\S]*?<\/svg>/, '').replace('viewBox="0 0 640 132"', 'viewBox="0 0 760 132"').replaceAll('font-size="16"', 'font-size="12"');
+  const wideOnly = clean.replace(/<svg width="442" class="fig-tall" viewBox="0 0 340 248"[\s\S]*?<\/svg>/, '').replaceAll('font-size="16"', 'font-size="12"');
   assert.ok(!wideOnly.includes('viewBox="0 0 340 248"'));
   assert.ok(has(checkReport(wideOnly).warn, 'スマホの幅で文字が 9 px 未満'));
   assert.ok(!has(checkReport(clean).warn, 'スマホの幅'));
+});
+
+test('組み立てると、図の SVG に viewBox の 1.3 倍の width 属性が付く', () => {
+  const page = assemble(fragment);
+  assert.ok(page.includes('<svg width="1118" class="fig-wide" viewBox="0 0 860 132"'));
+  assert.ok(page.includes('<svg width="442" class="fig-tall" viewBox="0 0 340 248"'));
+  // 図の外の SVG（図の部品の定義）と、書き手が width を付けた SVG には付けない。
+  assert.ok(page.includes('<svg class="brief-defs"'));
+  assert.ok(sizeFigures('<figure><svg width="500" viewBox="0 0 860 132"></svg></figure>').includes('<svg width="500" viewBox'));
+});
+
+test('横長の図の viewBox が 860 前後でないと NG、小さい文字も NG', () => {
+  const narrow = cleanFragment.replace('viewBox="0 0 860 132"', 'viewBox="0 0 640 132"');
+  assert.ok(has(checkSource(narrow).ng, 'fig-wide の viewBox の幅が 640'));
+  const tallWide = cleanFragment.replace('viewBox="0 0 340 248"', 'viewBox="0 0 400 248"');
+  assert.ok(has(checkSource(tallWide).ng, 'fig-tall の viewBox の幅が 400'));
+  const tiny = cleanFragment.replace('font-size="16"', 'font-size="11"');
+  assert.ok(has(checkSource(tiny).ng, 'fig-wide に 11 px の文字がある'));
 });
 
 test('slugify は英小文字、数字、ハイフンだけにする', () => {
