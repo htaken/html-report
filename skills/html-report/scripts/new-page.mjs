@@ -194,7 +194,7 @@ figures: required
     <h2>判断の返事</h2>
     <div class="reply">
       <label class="c-label" for="reply-text">チャットに貼る文面</label>
-      <textarea id="reply-text" readonly rows="4"></textarea>
+      <textarea id="reply-text" rows="4" maxlength="4000"></textarea>
       <div class="reply-row">
         <button type="button" id="reply-copy">返事をコピー</button>
         <span class="reply-status" id="reply-status" role="status"></span>

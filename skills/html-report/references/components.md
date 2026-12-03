@@ -97,14 +97,14 @@ figures: required
 
 ## 判断の返事
 
-判断ブロックが 1 つでもあれば、ページの末尾（出典の前）に置く。`id` は変えない。共有サイトの閲覧画面で開かれているときは、スクリプトが「返事をコピー」の左に「返事を送る」を足す。HTML には書かない。ページ末尾の `<script data-html-report="reply">` が、推奨から変えた項目とコメントを書いた項目だけを 1 行ずつ `#reply-text` に出す。
+判断ブロックが 1 つでもあれば、ページの末尾（出典の前）に置く。`id` は変えない。共有サイトの閲覧画面で開かれているときは、スクリプトが「返事をコピー」の左に「返事を送る」を足す。HTML には書かない。ページ末尾の `<script data-html-report="reply">` が、推奨から変えた項目とコメントを書いた項目だけを 1 行ずつ `#reply-text` に出す。利用者は `#reply-text` を直接書き換えられる。書き換えた後は判断ブロックを変えても文面を上書きせず、スクリプトが足す「文面を作り直す」で判断どおりの文面に戻る。`readonly` は付けない。
 
 ```html
 <div class="block" id="reply">
   <h2>判断の返事</h2>
   <div class="reply">
     <label class="c-label" for="reply-text">チャットに貼る文面</label>
-    <textarea id="reply-text" readonly rows="4"></textarea>
+    <textarea id="reply-text" rows="4" maxlength="4000"></textarea>
     <div class="reply-row">
       <button type="button" id="reply-copy">返事をコピー</button>
       <span class="reply-status" id="reply-status" role="status"></span>

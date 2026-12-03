@@ -16,7 +16,9 @@
 
 // 判断ブロック（fieldset.decide）の選択とコメントから、チャットに貼る返事を作る。
 // 推奨から変えた項目と、コメントを書いた項目だけを 1 行ずつ出す。何も変えていなければ「すべて推奨のとおり」と出す。
-// 入力の途中経過は、このページ専用のキーで localStorage に残す。保存できない環境でも表示は変わらない。
+// 利用者は文面の欄（#reply-text）を直接書き換えられる。書き換えた後は、判断ブロックを変えても文面を上書きしない。
+// 「文面を作り直す」を押すと、手で直した部分を捨てて、判断ブロックから作った文面に戻す。
+// 入力の途中経過（手で直した文面を含む）は、このページ専用のキーで localStorage に残す。保存できない環境でも表示は変わらない。
 (function () {
   var blocks = Array.prototype.slice.call(document.querySelectorAll('fieldset.decide'));
   var box = document.getElementById('reply');
@@ -28,6 +30,26 @@
     return;
   }
   var KEY = 'html-report:' + location.pathname;
+  // 閲覧画面（web/app/app.js）が受け取る返事の上限に合わせる。
+  var MAX = 4000;
+  // 手で直した文面を保存するキー。判断の id（D1 など）と重ならない名前にする。
+  var EDITED = '_reply';
+  var edited = false;
+  // 古いひな形の readonly が残っていても書き換えられるようにする。
+  out.readOnly = false;
+  if (!out.maxLength || out.maxLength < 0 || out.maxLength > MAX) out.maxLength = MAX;
+
+  var reset = document.createElement('button');
+  reset.type = 'button';
+  reset.id = 'reply-reset';
+  reset.className = 'sub';
+  reset.textContent = '文面を作り直す';
+  reset.hidden = true;
+  btn.parentNode.insertBefore(reset, btn.nextSibling);
+
+  function setStatus(text) {
+    if (status) status.textContent = text;
+  }
 
   function load() {
     try {
@@ -40,6 +62,11 @@
         var ta = b.querySelector('textarea');
         if (ta && typeof s.comment === 'string') ta.value = s.comment;
       });
+      var r = saved[EDITED];
+      if (r && typeof r.text === 'string') {
+        out.value = r.text;
+        edited = true;
+      }
     } catch (e) { /* 保存がない、または読めない場合は初期状態のまま */ }
   }
 
@@ -54,6 +81,7 @@
           comment: ta ? ta.value : ''
         };
       });
+      if (edited) data[EDITED] = { text: out.value };
       localStorage.setItem(KEY, JSON.stringify(data));
     } catch (e) { /* 保存できない環境では何もしない */ }
   }
@@ -78,8 +106,12 @@
   }
 
   function refresh() {
-    out.value = build();
-    if (status) status.textContent = '';
+    if (edited) {
+      setStatus('判断を変えました。手で直した文面はそのままです。判断どおりの文面にするには「文面を作り直す」を押してください。');
+    } else {
+      out.value = build();
+      setStatus('');
+    }
     save();
   }
 
@@ -87,6 +119,27 @@
     b.addEventListener('change', refresh);
     b.addEventListener('input', refresh);
   });
+
+  out.addEventListener('input', function () {
+    edited = true;
+    reset.hidden = false;
+    setStatus('');
+    save();
+  });
+
+  reset.addEventListener('click', function () {
+    edited = false;
+    reset.hidden = true;
+    out.value = build();
+    setStatus('判断ブロックから文面を作り直しました。');
+    save();
+  });
+
+  function empty() {
+    if (out.value.trim()) return false;
+    setStatus('文面が空です。書くか、「文面を作り直す」を押してください。');
+    return true;
+  }
 
   // 閲覧画面の枠の中で開かれているときは、「返事を送る」を足す。押すと閲覧画面に送信を頼み、
   // 閲覧画面が文面を帯に表示して、利用者が「送る」を押したときに保存する（web/app/app.js）。
@@ -98,6 +151,7 @@
     send.textContent = '返事を送る';
     btn.parentNode.insertBefore(send, btn);
     send.addEventListener('click', function () {
+      if (empty()) return;
       window.parent.postMessage({ source: 'html-report', type: 'send', text: out.value }, '*');
       if (status) status.textContent = '画面の下に出た「送る」を押してください。';
     });
@@ -108,6 +162,7 @@
   }
 
   btn.addEventListener('click', function () {
+    if (empty()) return;
     function fallback() {
       // 枠の中ではクリップボードに書けないことがあるので、一覧の画面にコピーを頼む。
       if (window.parent !== window) {
@@ -128,6 +183,7 @@
     }
   });
 
-  load();
   out.value = build();
+  load();
+  reset.hidden = !edited;
 })();
