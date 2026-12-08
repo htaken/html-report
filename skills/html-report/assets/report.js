@@ -39,6 +39,44 @@
   out.readOnly = false;
   if (!out.maxLength || out.maxLength < 0 || out.maxLength > MAX) out.maxLength = MAX;
 
+  // 各判断ブロックの選択肢の末尾に「その他」を足す。HTML には書かない。
+  // 書き手が自分で data-other の選択肢を置いたブロックには足さない。
+  // 「その他」を選ぶとコメント欄に移り、返事にはコメントを中身として出す。
+  var OTHER = 'その他';
+  blocks.forEach(function (b) {
+    var opts = b.querySelector('.opts');
+    var first = b.querySelector('input[type="radio"]');
+    if (!opts || !first || b.querySelector('input[type="radio"][data-other]')) return;
+    var name = first.name || (b.dataset.id || '').toLowerCase();
+    var id = name + '-other';
+    var label = document.createElement('label');
+    label.className = 'opt opt-other';
+    label.htmlFor = id;
+    var input = document.createElement('input');
+    input.type = 'radio';
+    input.name = name;
+    input.id = id;
+    input.setAttribute('data-other', '');
+    input.setAttribute('data-label', OTHER);
+    var body = document.createElement('span');
+    body.className = 'opt-body';
+    var title = document.createElement('span');
+    title.className = 'opt-title';
+    title.textContent = OTHER;
+    var why = document.createElement('span');
+    why.className = 'opt-why';
+    why.textContent = '上のどれでもないときに選び、どうしたいかをコメント欄に書く。';
+    body.appendChild(title);
+    body.appendChild(why);
+    label.appendChild(input);
+    label.appendChild(body);
+    opts.appendChild(label);
+  });
+
+  function isOther(radio) {
+    return !!radio && radio.hasAttribute('data-other');
+  }
+
   var reset = document.createElement('button');
   reset.type = 'button';
   reset.id = 'reply-reset';
@@ -96,7 +134,8 @@
       if (!changed && !comment) return;
       var line = b.dataset.id + ' ' + b.dataset.title + ': ' + (checked ? checked.dataset.label : '未選択');
       if (!changed) line += '（推奨のまま）';
-      if (comment) line += ' / コメント: ' + comment;
+      if (isOther(checked)) line += comment ? '（' + comment + '）' : '（内容は未記入）';
+      else if (comment) line += ' / コメント: ' + comment;
       lines.push(line);
     });
     var ids = blocks.map(function (b) { return b.dataset.id; }).join('、');
@@ -115,8 +154,21 @@
     save();
   }
 
+  function hint(b) {
+    var ta = b.querySelector('textarea');
+    if (!ta) return;
+    var other = isOther(b.querySelector('input[type="radio"]:checked'));
+    if (other) ta.placeholder = 'どうしたいかを書いてください';
+    else if (ta.placeholder === 'どうしたいかを書いてください') ta.placeholder = '';
+    return other ? ta : null;
+  }
+
   blocks.forEach(function (b) {
-    b.addEventListener('change', refresh);
+    b.addEventListener('change', function (event) {
+      var ta = hint(b);
+      if (ta && isOther(event.target) && !ta.value.trim()) ta.focus();
+      refresh();
+    });
     b.addEventListener('input', refresh);
   });
 
@@ -183,7 +235,8 @@
     }
   });
 
-  out.value = build();
   load();
+  blocks.forEach(hint);
+  if (!edited) out.value = build();
   reset.hidden = !edited;
 })();

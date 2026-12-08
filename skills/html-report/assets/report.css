@@ -31,6 +31,7 @@
 .decide .opts{display:grid;gap:8px;margin:0 0 12px}
 .decide .opt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;cursor:pointer;
   background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.decide .opt-other{border-style:dashed}
 .decide .opt:has(input:checked){border-color:var(--blue-mid);box-shadow:0 0 0 1px var(--blue-mid)}
 .decide .opt input{margin:.5em 0 0;accent-color:var(--blue-mid)}
 .decide .opt-body{display:grid;gap:2px;min-width:0}
