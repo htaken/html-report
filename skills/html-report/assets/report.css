@@ -96,3 +96,26 @@
 .fig .fig-wide{display:block}
 .fig .fig-tall{display:none}
 @container (max-width:688px){.fig .fig-wide{display:none}.fig .fig-tall{display:block}}
+
+/* ══ 機械学習の図（svg.fig-arch） ══
+   構成図とパイプライン図だけ、青の濃淡の部品に加えて次の部品を使う（SKILL.md「機械学習の図」）。
+   塗りは学習の有無、枠の色はモジュールの所属を表す。色をほかの意味に使わない。
+   矢印の矢じり（#report-arrow、#report-arrow-same）は assemble() が body の先頭に置く。 */
+svg.fig-arch .m-train{fill:#fde6d2;stroke:#d9884a;stroke-width:1.2;stroke-linejoin:round}
+svg.fig-arch .m-frozen{fill:#dbeafb;stroke:#5b93cf;stroke-width:1.2;stroke-linejoin:round}
+svg.fig-arch .m-op{fill:#eef1f3;stroke:#98a4ac;stroke-width:1.2;stroke-linejoin:round}
+svg.fig-arch .m-data{fill:#fff;stroke:#4a5861;stroke-width:1.1}
+svg.fig-arch .m-same{fill:#f4f6f7;stroke:#c9d2d7;stroke-width:1.2;stroke-linejoin:round}
+svg.fig-arch .m-changed{stroke:#b4541a;stroke-width:2.6}
+svg.fig-arch .m-removed{fill:none;stroke:#b4541a;stroke-width:2;stroke-dasharray:5 4}
+svg.fig-arch .m-panel{fill:#fff;stroke:#dbe4e8;stroke-width:1}
+svg.fig-arch .m-panel-base{fill:#fff;stroke:#24343e;stroke-width:1.4}
+svg.fig-arch :is(.g-a,.g-b,.g-c){fill:none;stroke-width:1.9}
+svg.fig-arch .g-a{stroke:#5f9a2f} svg.fig-arch .g-b{stroke:#cf7426} svg.fig-arch .g-c{stroke:#1f6fbf}
+svg.fig-arch .g-sub{fill:none;stroke:#24343e;stroke-width:1.2;stroke-dasharray:4 3}
+svg.fig-arch .t-a{fill:#5f9a2f} svg.fig-arch .t-b{fill:#cf7426} svg.fig-arch .t-c{fill:#1f6fbf}
+svg.fig-arch .t-changed{fill:#b4541a} svg.fig-arch .t-same{fill:#93a1a9}
+svg.fig-arch text{fill:#24343e}
+svg.fig-arch .m-flow{fill:none;stroke:#24343e;stroke-width:1.3;marker-end:url(#report-arrow)}
+svg.fig-arch .m-flow-same{fill:none;stroke:#c9d2d7;stroke-width:1.3;marker-end:url(#report-arrow-same)}
+svg.fig-arch .m-icon-same{opacity:.45}

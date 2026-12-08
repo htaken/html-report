@@ -7,9 +7,20 @@
 
 const strip = (s, tags) => s.replace(new RegExp(`<(${tags})\\b[\\s\\S]*?<\\/\\1>`, 'gi'), ' ');
 
-/** vendor の検査に渡す前に、項目数の上限（4 項目で WARN）を当てはめないリストを空白にする。位置がずれないよう同じ長さにする。 */
+/** 機械学習の図（class に fig-arch を持つ SVG）。 */
+const ARCH_SVG = /<svg\b[^>]*\bclass\s*=\s*["'][^"']*\bfig-arch\b[^>]*>[\s\S]*?<\/svg>/gi;
+/** 機械学習の図の中だけで使える記号。炎は学習する部品、雪は凍結した部品（SKILL.md「機械学習の図」）。 */
+const ARCH_ICONS = /\u{1F525}|\u2744\uFE0F?/gu;
+
+/**
+ * vendor の検査に渡す前に、html-report の規則と食い違う箇所を、同じ長さの別の文字に置き換える。位置はずれない。
+ *   - 項目数の上限（4 項目で WARN）を当てはめないリストを空白にする。
+ *   - 機械学習の図は青の濃い面を使わないので、「濃い面がない」の WARN の対象から外す（fig-arch を s-ink に読み替える）。
+ */
 export function maskForUpstream(source) {
-  return source.replace(/<(ul|ol)\b[^>]*class="[^"]*\b(?:triage-list|src-list)\b[\s\S]*?<\/\1>/gi, (m) => ' '.repeat(m.length));
+  return source
+    .replace(/<(ul|ol)\b[^>]*class="[^"]*\b(?:triage-list|src-list)\b[\s\S]*?<\/\1>/gi, (m) => ' '.repeat(m.length))
+    .replace(/(<svg\b[^>]*\bclass\s*=\s*["'][^"']*)\bfig-arch\b/gi, '$1s-ink   ');
 }
 
 export function checkReport(source) {
@@ -18,7 +29,8 @@ export function checkReport(source) {
   const css = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const body = (source.split(/<body\b[^>]*>/i)[1] ?? '').split(/<\/body>/i)[0];
   // 文体の検査は、コード・コマンド・引用を除いた本文だけを見る（japanese-style.md の例外）。
-  const prose = strip(strip(body, 'script|style'), 'pre|code|blockquote').replace(/<[^>]+>/g, ' ');
+  // 機械学習の図の中の炎と雪の記号は、絵文字の検査の対象から外す。
+  const prose = strip(strip(body.replace(ARCH_SVG, (m) => m.replace(ARCH_ICONS, '')), 'script|style'), 'pre|code|blockquote').replace(/<[^>]+>/g, ' ');
 
   // ── 題 ──
   const title = (source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').trim();
@@ -41,7 +53,7 @@ export function checkReport(source) {
 
   // ── 文体: 絵文字と em dash ──
   const emoji = [...new Set(prose.match(/\p{Emoji_Presentation}|[←-⯿〰〽㊗㊙]️/gu) ?? [])];
-  if (emoji.length) ng.push(`本文に絵文字がある（${emoji.slice(0, 5).join(' ')}）。文字かタグで書く`);
+  if (emoji.length) ng.push(`本文に絵文字がある（${emoji.slice(0, 5).join(' ')}）。文字かタグで書く。炎と雪の記号は、機械学習の図（class="fig-arch" の SVG）の中だけで使える`);
   const dashes = (prose.match(/[—―]/g) ?? []).length;
   if (dashes) ng.push(`本文に em dash（—）が ${dashes} 箇所ある。読点か文の分割で書く`);
 
@@ -115,6 +127,21 @@ export function checkReport(source) {
   if (sizing.length) ng.push(`図の大きさの規則に合わない箇所が ${sizing.length} 個ある（${sizing[0]}）`);
 
   if (small.length) warn.push(`スマホの幅で文字が 9 px 未満になる図が ${small.length} 個ある（${small[0]}）。横長の図に class="fig-wide" を付け、同じ figure に縦長の図（class="fig-tall"、viewBox の幅は 340 前後）を並べる`);
+
+  // ── WARN: 機械学習の図の凡例（SKILL.md「機械学習の図」） ──
+  // 炎と雪の記号は、凡例がないと初めての読み手に意味が伝わらない。凡例は <g class="fig-legend"> に置く。
+  const noLegend = (body.match(ARCH_SVG) ?? []).filter((svg) => svg.match(ARCH_ICONS) && !/class\s*=\s*["'][^"']*\bfig-legend\b/i.test(svg)).length;
+  if (noLegend) warn.push(`炎か雪の記号を使っているのに凡例のない図が ${noLegend} 個ある。図の中に <g class="fig-legend"> を置き、記号と塗りの意味を書く`);
+
+  // ── WARN: 文章だけの表（SKILL.md「機械学習の図」の差分図） ──
+  // 見出しの列（1 列目）を除いたセルのうち、数字を含むセルが半分に満たない表は、条件や案を文章で比べている。
+  let textTables = 0;
+  for (const table of body.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
+    const rows = [...(table[0].split(/<tbody\b[^>]*>/i)[1] ?? '').matchAll(/<tr\b[\s\S]*?<\/tr>/gi)];
+    const cells = rows.flatMap((r) => [...r[0].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].slice(1).map((c) => c[1].replace(/<[^>]+>/g, '')));
+    if (cells.length >= 4 && cells.filter((c) => /\d/.test(c)).length < cells.length / 2) textTables += 1;
+  }
+  if (textTables) warn.push(`数値のセルが半分に満たない表が ${textTables} 個ある。条件や案の比較は、同じ配置の図で変えた部品だけに色を付け、理由を図の下に箇条書きで書く。表は計測した数値に使う`);
 
   // ── WARN: 読み直す箇所 ──
   const effect = prose.match(/効く|効きま|効果があ|改善(?:する|しま|され|でき)|向上(?:する|しま|させ)|有利|強い/g) ?? [];

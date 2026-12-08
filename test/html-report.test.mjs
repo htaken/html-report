@@ -108,6 +108,28 @@ test('効果の表現、否定対比、前置きは WARN', () => {
   assert.ok(has(warn, '前置き'));
 });
 
+test('炎と雪の記号は、機械学習の図（fig-arch）の中だけで使える', () => {
+  const withIcon = (cls, legend) => clean.replace('<figcaption>', `<svg class="fig-wide${cls}" viewBox="0 0 860 60"><text x="20" y="30" font-size="14">🔥</text><text x="60" y="30" font-size="14">❄️</text>${legend}</svg><figcaption>`);
+  assert.ok(has(checkReport(withIcon('', '')).ng, '絵文字'));
+  const arch = checkReport(withIcon(' fig-arch', '<g class="fig-legend"><text x="20" y="50" font-size="12">🔥 学習する部品</text></g>'));
+  assert.deepEqual(arch.ng, []);
+  assert.ok(!has(arch.warn, '凡例'));
+  assert.ok(has(checkReport(withIcon(' fig-arch', '')).warn, '凡例のない図'));
+});
+
+test('機械学習の図は、濃い面がなくても WARN にならない', () => {
+  const shapes = '<rect class="m-op" x="10" y="10" width="80" height="30"/><rect class="m-op" x="110" y="10" width="80" height="30"/><rect class="m-op" x="210" y="10" width="80" height="30"/>';
+  const page = (cls) => clean.replace('<figcaption>', `<svg class="fig-wide${cls}" viewBox="0 0 860 60">${shapes}</svg><figcaption>`);
+  assert.ok(has(checkSource(page('')).warn, 'no deep fill'));
+  assert.ok(!has(checkSource(page(' fig-arch')).warn, 'no deep fill'));
+});
+
+test('数値のセルが半分に満たない表は WARN', () => {
+  const textTable = clean.replace('<td>42</td>', '<td>速い</td>').replace('<td>24</td>', '<td>遅い</td>').replace('<td><code>src/app.ts:12</code></td>', '<td>計測なし</td>');
+  assert.ok(has(checkReport(textTable).warn, '数値のセルが半分に満たない表'));
+  assert.ok(!has(checkReport(clean).warn, '数値のセル'));
+});
+
 test('横長の図だけでスマホ用の図がないと WARN', () => {
   // brief.css のコメントにも <svg class="fig-tall" という文字列があるので、viewBox まで含めて本文の図だけを指す。
   const wideOnly = clean.replace(/<svg width="442" class="fig-tall" viewBox="0 0 340 248"[\s\S]*?<\/svg>/, '').replaceAll('font-size="16"', 'font-size="12"');

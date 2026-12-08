@@ -31,6 +31,12 @@ export const BRIEF_DEFS = '<svg class="brief-defs" aria-hidden="true" focusable=
   + '<filter id="brief-sh" x="-10%" y="-25%" width="120%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="5" style="flood-color:var(--fig-shadow)" flood-opacity=".2"/></filter>'
   + '</defs></svg>';
 
+/** 機械学習の図（svg.fig-arch）の細い矢印が参照する矢じり。report.css の .m-flow と .m-flow-same が使う。 */
+export const REPORT_DEFS = '<svg class="brief-defs" aria-hidden="true" focusable="false"><defs>'
+  + '<marker id="report-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#24343e"/></marker>'
+  + '<marker id="report-arrow-same" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#c9d2d7"/></marker>'
+  + '</defs></svg>';
+
 const FRONT = /^\s*<!--\s*html-report\s*\n([\s\S]*?)-->\s*/;
 
 /** 2026-11-26（木）の形。曜日は手で書かず、ここで計算する。 */
@@ -96,6 +102,7 @@ ${asset('report.css').trim()}
 </head>
 <body>
 ${BRIEF_DEFS}
+${REPORT_DEFS}
 ${body.trim()}
 <script data-html-report="reply">
 ${script}

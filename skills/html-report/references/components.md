@@ -159,6 +159,10 @@ figures: required
 </footer>
 ```
 
+## 機械学習の図
+
+モデルの構成図、パイプライン図、実験の条件を比べる差分図は、SVG の `class` に `fig-arch` を足して描く。部品と見本は [ml-figures.md](ml-figures.md) にある。
+
 ## 図を省く
 
 図が要らない短い報告だけ、冒頭のコメントを `figures: none` にする。
