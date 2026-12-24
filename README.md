@@ -24,6 +24,14 @@ skill の実体はこのリポジトリに置き、両方のエージェント�
 | `docs/architecture.md` | 全体の構成、要求の流れ、判断の理由。コードを読む前の地図 |
 | `test/` | 各部品のテスト |
 
+## AWS の構成
+
+![AWS のアーキテクチャ構成図。Mac とブラウザから、CloudFront、S3、Lambda、DynamoDB、Parameter Store、Cognito への要求の流れ](docs/images/aws-architecture.drawio.svg)
+
+図は `infra/` の Terraform から描いた。CloudWatch Logs（Lambda のログ）と IAM の詳細は省いている。
+SVG に draw.io のデータを埋め込んであるので、`docs/images/aws-architecture.drawio.svg` を draw.io で開けばそのまま編集できる。
+要求の流れの説明は [`docs/architecture.md`](docs/architecture.md) にある。
+
 ## 導入
 
 Node.js 22 以上が必要。
@@ -76,12 +84,3 @@ node scripts/dev-server.mjs   # http://127.0.0.1:8787/
 ```sh
 node --test
 ```
-
-## 段階
-
-| 段階 | 内容 | 状態 |
-|---|---|---|
-| 1 | skill、rule、ひな形、検査、リンク。公開先はローカル | 実装済み。導入済み |
-| 2 | Terraform で S3、CloudFront、Cognito、認証用の Lambda。公開先を S3 に切り替える | 実装済み。`terraform apply` は未実行 |
-| 3 | DynamoDB と API 用の Lambda で、既読とピンを端末間で同期する | 実装済み。`terraform apply` は未実行 |
-| 4 | インボックスと、必要になっていれば行数を検査する Stop hook | 未着手 |
