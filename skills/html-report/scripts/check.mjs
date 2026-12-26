@@ -22,6 +22,9 @@ export function checkSource(source, { baseDir, draft = false } = {}) {
   // 図表の差し込み位置は HTML のコメントなので、残っていてもページには何も出ない。
   const left = [...source.matchAll(/<!--\s*exhibit:\s*([A-Za-z0-9_-]+)\s*-->/g)].map((m) => m[1]);
   if (left.length && !draft) ng.push(`図表の差し込み位置が残っている（${left.join('、')}）。html-report compose で図表を入れる`);
+  // embed の目印だけで SVG がない図も、同じように何も出ない。
+  const empty = [...source.matchAll(/<!--\s*embed:\s*([^\n]*?)-->(?!\s*<svg\b)/g)].map((m) => m[1].split('|')[0].trim());
+  if (empty.length) ng.push(`図を埋め込んでいない目印がある（${empty.join('、')}）。html-report embed を実行する`);
   const upstream = checkHtml(maskForUpstream(page), { baseDir });
   const mine = checkReport(page);
   // 差し込み前は表の文字がまだないので、文章が少ないという WARN は当てはめない。

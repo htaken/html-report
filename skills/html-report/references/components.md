@@ -183,3 +183,7 @@ colors: red=書き換える所, green=読むだけの所
 ## 機械学習の図
 
 モデルの構成図、パイプライン図、実験の条件を比べる差分図は、SVG の `class` に `fig-arch` を足して描く。部品と見本は [ml-figures.md](ml-figures.md) にある。
+
+## AWS の構成図
+
+draw.io か Figma の図を、`html-report embed` で埋め込む。目印の書き方と図形の名前は [aws-figures.md](aws-figures.md) にある。

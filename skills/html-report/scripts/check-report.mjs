@@ -11,6 +11,11 @@ const strip = (s, tags) => s.replace(new RegExp(`<(${tags})\\b[\\s\\S]*?<\\/\\1>
 
 /** 機械学習の図（class に fig-arch を持つ SVG）。 */
 const ARCH_SVG = /<svg\b[^>]*\bclass\s*=\s*["'][^"']*\bfig-arch\b[^>]*>[\s\S]*?<\/svg>/gi;
+/** draw.io か Figma から埋め込んだ AWS の構成図（embed.mjs が class に fig-aws を付ける）。色は AWS の標準の色で、分類の色ではない。 */
+const AWS_SVG = /<svg\b[^>]*\bclass\s*=\s*["'][^"']*\bfig-aws\b[^>]*>[\s\S]*?<\/svg>/gi;
+/** 図の中の AWS のサービス名。3 種類以上あれば、AWS の構成図とみなす。 */
+const AWS_NAMES = /\b(?:CloudFront|DynamoDB|Lambda|S3|EC2|ECS|EKS|Fargate|API Gateway|SQS|SNS|EventBridge|Step Functions|Bedrock|SageMaker|Cognito|CloudWatch|RDS|Aurora|Route 53|Secrets Manager|KMS|ALB)(?![A-Za-z0-9])/g;
+
 /** 機械学習の図の中だけで使える記号。炎は学習する部品、雪は凍結した部品（references/roles/exhibits.md「機械学習の図」）。 */
 const ARCH_ICONS = /\u{1F525}|\u2744\uFE0F?/gu;
 
@@ -146,7 +151,7 @@ function checkColors(source, shown) {
     if (new RegExp(`\\b${cls}\\b`).test(all) && meanings[hue] && !meanings[hue].includes(word)) ng.push(`機械学習の図では${HUE_NAMES[hue]}が「${word}する部品」を表すのに、colors では「${meanings[hue]}」になっている。ほかの図の色を変える`.replace('凍結する', '凍結した'));
   }
 
-  const direct = shown.filter((e) => /\b(?:fill|stroke)\s*[=:]\s*["']?\s*(?:#[0-9a-f]{3,8}|rgba?\(|hsla?\(|(?:red|green|blue|orange|yellow|purple|pink|teal|navy|gold)\b)/i.test(e.html) || /\bstyle\s*=\s*["'][^"']*\bcolor\s*:/i.test(e.html)).length;
+  const direct = shown.map((e) => ({ html: e.html.replace(AWS_SVG, '') })).filter((e) => /\b(?:fill|stroke)\s*[=:]\s*["']?\s*(?:#[0-9a-f]{3,8}|rgba?\(|hsla?\(|(?:red|green|blue|orange|yellow|purple|pink|teal|navy|gold)\b)/i.test(e.html) || /\bstyle\s*=\s*["'][^"']*\bcolor\s*:/i.test(e.html)).length;
   if (direct) warn.push(`色を直接書いた図か表が ${direct} 個ある。色は部品のクラス（s-red、s-green、s-blue など）で付ける。直接書いた色は、凡例と一貫性の検査の対象にならない`);
   return { ng, warn };
 }
@@ -236,6 +241,9 @@ export function checkReport(source) {
   const figures = shown.filter((e) => e.kind === '図');
   const boxed = figures.filter((e) => isBoxedTable(firstSvg(e.html)));
   if (boxed.length) warn.push(`同じ大きさの箱に文字を並べただけの図が ${boxed.length} 個ある（${names(boxed)}）。位置、長さ、矢印に意味がなければ、表にする`);
+  const handDrawnAws = figures.filter((e) => (e.html.replace(AWS_SVG, '').match(/<svg\b[\s\S]*?<\/svg>/gi) ?? [])
+    .some((svg) => /<(?:line|polyline|path)\b/i.test(svg) && new Set(plain(svg.replace(/<\/text>/gi, ' ')).match(AWS_NAMES)).size >= 3));
+  if (handDrawnAws.length) warn.push(`AWS のサービスを手書きの箱で描いた図が ${handDrawnAws.length} 個ある（${names(handDrawnAws)}）。構成図なら、draw.io か Figma の AWS の図形で作り、html-report embed で埋め込む（references/aws-figures.md）`);
   const manyDeep = figures.filter((e) => boxes(firstSvg(e.html)).filter((b) => b.deep && b.labelled).length >= 2);
   if (manyDeep.length) warn.push(`濃い箱（s-red-deep など）が 2 個以上ある図が ${manyDeep.length} 個ある（${names(manyDeep)}）。濃くするのは、結論が指す 1 か所だけにする`);
 

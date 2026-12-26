@@ -34,7 +34,7 @@ SVG に draw.io のデータを埋め込んであるので、`docs/images/aws-ar
 
 ## 導入
 
-Node.js 22 以上が必要。
+Node.js 22 以上が必要。AWS の構成図を draw.io のファイルから埋め込むとき（`html-report embed`）は、Chrome と `curl` も使う。
 
 ```sh
 ./install.sh
@@ -61,6 +61,7 @@ html-report publish /tmp/report.html                 # 検査してから公開�
 html-report build /tmp/report.html /tmp/full.html    # 公開せずに 1 枚の HTML に書き出す
 html-report reader-page /tmp/report.html /tmp/reader.html   # 読者テスト用に、図と表だけのページを書き出す
 html-report exhibits /tmp/e.html /tmp/view.html      # 図表ファイルを検査し、見た目を確かめるページを書き出す
+html-report embed /tmp/e.html                        # draw.io と Figma の図を、目印の位置に SVG で埋め込む
 html-report compose /tmp/b.html /tmp/e.html /tmp/report.html  # 本文の差し込み位置に図表を入れる
 html-report sync                                     # ローカルにだけあるページを S3 へ送る
 html-report where                                    # 公開先を表示する
@@ -86,4 +87,5 @@ node scripts/dev-server.mjs   # http://127.0.0.1:8787/
 
 ```sh
 node --test
+HTML_REPORT_DRAWIO_TEST=1 node --test   # draw.io での書き出しも試す（Chrome と、GitHub へのアクセスが要る）
 ```
