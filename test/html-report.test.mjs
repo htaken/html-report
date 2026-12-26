@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -314,6 +314,18 @@ test('手順書にある部品のクラスは、スタイルに定義がある',
   const classes = new Set([...docs.matchAll(/`((?:s|l|c)-(?:red|green|blue)(?:-deep)?)`/g)].map((m) => m[1]));
   assert.ok(classes.size >= 11, [...classes].join());
   for (const name of classes) assert.match(css, new RegExp(`\\.${name}(?![\\w-])`), name);
+});
+
+test('スキルの文書のリンクは、書いてあるファイルの場所から開ける', () => {
+  // 手順書を別のフォルダへ移すと、移す前の場所を基準にしたリンクが黙って切れる。
+  const root = new URL('../skills/html-report/', import.meta.url);
+  const docs = readdirSync(root, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.md'));
+  const links = docs.flatMap((doc) => [...readFileSync(new URL(doc, root), 'utf8').matchAll(/\]\(([^)\s]+)\)/g)]
+    .map((m) => ({ doc, target: m[1].split('#')[0] }))
+    .filter(({ target }) => target && !/^[a-z][a-z0-9+.-]*:/i.test(target)));
+  assert.ok(links.some(({ doc }) => doc === 'SKILL.md') && links.some(({ doc }) => doc.startsWith('references/roles/')), 'リンクを拾えていない');
+  const broken = links.filter(({ doc, target }) => !existsSync(new URL(target, new URL(doc, root))));
+  assert.deepEqual(broken.map(({ doc, target }) => `${doc} -> ${target}`), []);
 });
 
 test('slugify は英小文字、数字、ハイフンだけにする', () => {

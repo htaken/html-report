@@ -75,7 +75,7 @@
 - 読む向きは 1 方向にする（横長は左から右、縦長は上から下）。折り返す流れは、段階をまとめて 1 列に収める。
 - 棒や点の系列は、2 つか 3 つなら赤・緑・青の濃い面で塗り分ける。`s-1` は背景に近いので系列に使わない。
 - 線と矢印とラベルを重ねない。矢印の先には、そのラベルが指す行き先を置く。
-- 配置の型（比較、時系列、修正前後、判断の依頼）は [references/upstream/layout-patterns.md](references/upstream/layout-patterns.md) にある。図を増やす方向の記述がこの手順書 と食い違うときは、この手順書 に従う。ひな形にない仕組みを足したときは [references/upstream/render-checks.md](references/upstream/render-checks.md) の確認をする。
+- 配置の型（比較、時系列、修正前後、判断の依頼）は [../upstream/layout-patterns.md](../upstream/layout-patterns.md) にある。図を増やす方向の記述がこの手順書 と食い違うときは、この手順書 に従う。ひな形にない仕組みを足したときは [../upstream/render-checks.md](../upstream/render-checks.md) の確認をする。
 
 ## 機械学習の図
 
