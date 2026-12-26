@@ -7,6 +7,7 @@
 // 本文ファイルの形:
 //   <!-- html-report
 //   title: 一覧に出す題
+//   colors: red=意味, blue=意味   図と表で使う色の意味。色を使わなければ書かない
 //   triage: required        調査・原因分析・計測の報告は required。3 区分が要らないページは none
 //   -->
 //   <div class="hero">…</div>
@@ -18,7 +19,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkSource, report } from './check.mjs';
 import { exhibits } from './check-report.mjs';
+import { colorKey, parseColors } from './colors.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const asset = (name) => readFileSync(path.join(here, '..', 'assets', name), 'utf8');
@@ -61,7 +64,7 @@ export function parseFragment(source) {
     const kv = line.match(/^\s*([a-z]+)\s*:\s*(.*?)\s*$/);
     if (kv) meta[kv[1]] = kv[2];
   }
-  return { title: meta.title ?? '', triage: (meta.triage ?? 'required').toLowerCase(), body: source.slice(m[0].length) };
+  return { title: meta.title ?? '', triage: (meta.triage ?? 'required').toLowerCase(), colors: meta.colors ?? '', body: source.slice(m[0].length) };
 }
 
 /** 図を拡大してよい上限の倍率。report.css の「図の大きさ」と対になる。 */
@@ -81,10 +84,28 @@ export function sizeFigures(body) {
   }));
 }
 
+/** 色を使った図と表の、結論の一文の直後に、宣言から作った凡例を置く。 */
+export function addColorKeys(body, colors) {
+  const { meanings } = parseColors(colors);
+  let out = '';
+  let at = 0;
+  for (const { kind, html, index } of exhibits(body)) {
+    const key = colorKey(html, meanings);
+    if (!key) continue;
+    // 図は figure の中の結論の後ろ、表は table-wrap の手前に置く。
+    const open = html.match(/^<figure\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*(?:<p\b[^>]*\bclaim\b[^>]*>[\s\S]*?<\/p>)?/i)?.[0].length ?? 0;
+    const wrap = body.slice(0, index).match(/<div\b[^>]*\btable-wrap\b[^>]*>\s*$/i)?.[0].length ?? 0;
+    const pos = kind === '図' ? index + open : index - wrap;
+    out += body.slice(at, pos) + key;
+    at = pos;
+  }
+  return out + body.slice(at);
+}
+
 /** 本文ファイルから、スタイルとスクリプトを埋め込んだ公開用の HTML を組み立てる。 */
 export function assemble(source) {
-  const { title, triage, body: raw } = parseFragment(source);
-  const body = sizeFigures(raw);
+  const { title, triage, colors, body: raw } = parseFragment(source);
+  const body = sizeFigures(addColorKeys(raw, colors));
   // </script> がスクリプトの途中に現れると、そこで要素が閉じてしまう。
   const script = asset('report.js').trim().replace(/<\/script/gi, '<\\/script');
   return `<!doctype html>
@@ -94,6 +115,7 @@ export function assemble(source) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="report-triage" content="${esc(triage)}">
+<meta name="report-colors" content="${esc(colors)}">
 <title>${esc(title)}</title>
 <style>
 ${asset('brief.css').trim()}
@@ -118,6 +140,7 @@ export function bodySkeleton({ title, date = new Date() }) {
   return `<!-- html-report
 title: ${title.replace(/--+/g, '-').replace(/\s*\n\s*/g, ' ')}
 triage: required
+colors: blue=【見本】この色が表すもの
 -->
 <div class="hero">
   <div class="hero-in">
@@ -141,20 +164,20 @@ triage: required
         <rect class="s-tile" x="10" y="20" width="246" height="92" rx="12"/>
         <text class="on-light" x="133" y="72" font-size="16" font-weight="700" text-anchor="middle">脇役は白いタイル</text>
         <path class="s-arrow" d="M274,58 L288,66 L274,74 Z"/>
-        <rect class="s-2" x="306" y="20" width="246" height="92" rx="12"/>
-        <text class="on-light" x="429" y="72" font-size="16" font-weight="700" text-anchor="middle">段階は淡→濃</text>
+        <rect class="s-blue" x="306" y="20" width="246" height="92" rx="12"/>
+        <text class="on-light" x="429" y="72" font-size="16" font-weight="700" text-anchor="middle">分類は赤・緑・青</text>
         <path class="s-arrow" d="M570,58 L584,66 L570,74 Z"/>
-        <rect class="s-deep" x="602" y="20" width="248" height="92" rx="12"/>
+        <rect class="s-blue-deep" x="602" y="20" width="248" height="92" rx="12"/>
         <text class="on-deep" x="726" y="72" font-size="16" font-weight="700" text-anchor="middle">結論だけ濃い面</text>
       </svg>
       <svg class="fig-tall" viewBox="0 0 340 248" role="img" aria-label="【見本】図が示す内容を一文で書く">
         <rect class="s-tile" x="40" y="8" width="260" height="60" rx="12"/>
         <text class="on-light" x="170" y="44" font-size="15" font-weight="700" text-anchor="middle">脇役は白いタイル</text>
         <path class="s-arrow" d="M162,72 L178,72 L170,84 Z"/>
-        <rect class="s-2" x="40" y="90" width="260" height="60" rx="12"/>
-        <text class="on-light" x="170" y="126" font-size="15" font-weight="700" text-anchor="middle">段階は淡→濃</text>
+        <rect class="s-blue" x="40" y="90" width="260" height="60" rx="12"/>
+        <text class="on-light" x="170" y="126" font-size="15" font-weight="700" text-anchor="middle">分類は赤・緑・青</text>
         <path class="s-arrow" d="M162,154 L178,154 L170,166 Z"/>
-        <rect class="s-deep" x="40" y="172" width="260" height="60" rx="12"/>
+        <rect class="s-blue-deep" x="40" y="172" width="260" height="60" rx="12"/>
         <text class="on-deep" x="170" y="208" font-size="15" font-weight="700" text-anchor="middle">結論だけ濃い面</text>
       </svg>
       <figcaption>【見本】出典、条件、用語の説明。なければこの行を消す</figcaption>
@@ -266,13 +289,13 @@ export function newPage(argv) {
  * 表は結論の一文を残し、そのとおりだと表から読み取れるかを尋ねる（表の結論は、隠すと推測するしかない）。
  */
 export function readerPage(source) {
-  const { title, body } = parseFragment(source);
+  const { title, colors, body } = parseFragment(source);
   const shown = exhibits(body);
   const items = shown.map(({ kind, html, claim }, i) => {
     const bare = html.replace(/<p\b[^>]*\bclass\s*=\s*["'][^"']*\bclaim\b[\s\S]*?<\/p>/gi, '').replace(/\saria-label\s*=\s*("[^"]*"|'[^']*')/gi, '');
     return `<section><h2>${i + 1}</h2>${kind === '表' ? `<p class="claim">${claim}</p><div class="table-wrap">${bare}</div>` : bare}</section>`;
   });
-  const html = assemble(`<!-- html-report\ntitle: 読者テスト\ntriage: none\n-->\n<div class="wrap">\n${items.join('\n')}\n</div>\n`);
+  const html = assemble(`<!-- html-report\ntitle: 読者テスト\ntriage: none\ncolors: ${colors}\n-->\n<div class="wrap">\n${items.join('\n')}\n</div>\n`);
   return { title, html, claims: shown.map((e) => e.claim) };
 }
 
@@ -300,6 +323,82 @@ export function readerPageCommand(argv) {
   console.log('突き合わせる結論（読み手には見せない）:');
   claims.forEach((claim, i) => console.log(`  ${i + 1}: ${claim || '（結論の一文がない）'}`));
   return 0;
+}
+
+const MARK = /<!--\s*exhibit:\s*([A-Za-z0-9_-]+)\s*-->/g;
+
+/** 図表ファイルを読む。冒頭のコメントに colors、続けて <!-- exhibit: E1 --> ごとに図か表を 1 つずつ書く。 */
+export function parseExhibits(source) {
+  const { colors, body } = parseFragment(source);
+  const marks = [...body.matchAll(MARK)];
+  const items = new Map();
+  marks.forEach((m, i) => {
+    if (items.has(m[1])) throw new Error(`図表ファイルに ${m[1]} が 2 回ある`);
+    items.set(m[1], body.slice(m.index + m[0].length, marks[i + 1]?.index ?? body.length).trim());
+  });
+  if (!items.size) throw new Error('図表ファイルに <!-- exhibit: E1 --> の目印がない');
+  return { colors, items };
+}
+
+/** 本文ファイルの差し込み位置に、図表ファイルの図と表を入れ、色の宣言を移す。 */
+export function compose(bodySource, exhibitsSource) {
+  const { colors, items } = parseExhibits(exhibitsSource);
+  const own = parseFragment(bodySource).colors;
+  if (own && own !== colors) throw new Error('本文ファイルに colors がある。色の宣言は図表ファイルにだけ書く');
+  const placed = [...bodySource.matchAll(MARK)].map((m) => m[1]);
+  const missing = placed.filter((id) => !items.has(id));
+  const unused = [...items.keys()].filter((id) => !placed.includes(id));
+  const twice = placed.filter((id, i) => placed.indexOf(id) !== i);
+  if (missing.length) throw new Error(`図表ファイルにない差し込み位置がある（${missing.join('、')}）`);
+  if (unused.length) throw new Error(`本文に差し込み位置のない図表がある（${unused.join('、')}）`);
+  if (twice.length) throw new Error(`同じ図表を 2 か所に差し込んでいる（${twice.join('、')}）`);
+  const merged = bodySource.replace(MARK, (_, id) => items.get(id));
+  return own || !colors ? merged : merged.replace(FRONT, (front) => front.replace(/-->\s*$/, `colors: ${colors}\n-->\n`));
+}
+
+/** 図表ファイルだけを、検査と見た目の確認ができる本文ファイルの形にする。 */
+export function exhibitsFragment(source) {
+  const { colors, items } = parseExhibits(source);
+  const sections = [...items].map(([id, html]) => `<section><h2>${id}</h2>${html}</section>`);
+  return `<!-- html-report\ntitle: 図表の確認\ntriage: none\n${colors ? `colors: ${colors}\n` : ''}-->\n<div class="wrap">\n${sections.join('\n')}\n</div>\n`;
+}
+
+function writeOut(out, force, text) {
+  const target = path.resolve(out);
+  if (existsSync(target) && !force) {
+    console.error(`already exists (pass --force to overwrite): ${target}`);
+    return false;
+  }
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, text);
+  console.log(`wrote ${target}`);
+  return true;
+}
+
+export function composeCommand(argv) {
+  const { args, force } = parseArgs(argv);
+  const [body, exhibitsFile, out] = args;
+  if (!body || !exhibitsFile || !out) {
+    console.error('usage: html-report compose <本文.html> <図表.html> <out.html> [--force]');
+    return 2;
+  }
+  return writeOut(out, force, compose(readFileSync(body, 'utf8'), readFileSync(exhibitsFile, 'utf8'))) ? 0 : 1;
+}
+
+/** 図表ファイルを検査し、ブラウザで開けるページに書き出す。 */
+export function exhibitsCommand(argv) {
+  const { args, force } = parseArgs(argv);
+  const [input, out] = args;
+  if (!input || !out) {
+    console.error('usage: html-report exhibits <図表.html> <out.html> [--force]');
+    return 2;
+  }
+  const fragment = exhibitsFragment(readFileSync(input, 'utf8'));
+  if (!writeOut(out, force, assemble(fragment))) return 1;
+  const result = checkSource(fragment);
+  // 本文がないので、段落の量の検査は当てはめない。
+  result.warn = result.warn.filter((line) => !line.includes('characters of prose'));
+  return report(input, result) ? 0 : 1;
 }
 
 /** 本文ファイルを、ブラウザで開ける 1 枚の HTML に書き出す。公開はしない。見た目の確認用。 */

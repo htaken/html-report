@@ -5,11 +5,13 @@
 //   - ~/.claude/rules/assertions-and-judgment.md（効果の表現、3 区分、選択肢と推奨）
 //   - 公開コマンドは HTML 1 枚だけを送るので、外部リソースと相対パスの画像は表示されない
 
+import { HUES, HUE_NAMES, hueOf, huesIn, parseColors } from './colors.mjs';
+
 const strip = (s, tags) => s.replace(new RegExp(`<(${tags})\\b[\\s\\S]*?<\\/\\1>`, 'gi'), ' ');
 
 /** 機械学習の図（class に fig-arch を持つ SVG）。 */
 const ARCH_SVG = /<svg\b[^>]*\bclass\s*=\s*["'][^"']*\bfig-arch\b[^>]*>[\s\S]*?<\/svg>/gi;
-/** 機械学習の図の中だけで使える記号。炎は学習する部品、雪は凍結した部品（SKILL.md「機械学習の図」）。 */
+/** 機械学習の図の中だけで使える記号。炎は学習する部品、雪は凍結した部品（references/roles/exhibits.md「機械学習の図」）。 */
 const ARCH_ICONS = /\u{1F525}|\u2744\uFE0F?/gu;
 
 /**
@@ -20,13 +22,14 @@ const ARCH_ICONS = /\u{1F525}|\u2744\uFE0F?/gu;
 export function maskForUpstream(source) {
   return source
     .replace(/<(ul|ol)\b[^>]*class="[^"]*\b(?:triage-list|src-list)\b[\s\S]*?<\/\1>/gi, (m) => ' '.repeat(m.length))
-    .replaceAll('<p class="claim"', '<p class="note" ');
+    .replaceAll('<p class="claim"', '<p class="note" ')
+    .replaceAll('<p class="color-key"', '<p class="note"     ');
 }
 
 /**
  * vendor の検査のうち、html-report では採らないもの。メッセージの一部で見分ける。
  * どれも「図を増やす」「濃い面を必ず置く」方向に働き、表で足りる内容を箱の図に、要点のない所を濃い色にしていた。
- * 図にするかどうかは、節や行の数で決めず、位置・長さ・矢印に意味があるかで決める（SKILL.md「図か、表か、文章か」）。
+ * 図にするかどうかは、節や行の数で決めず、位置・長さ・矢印に意味があるかで決める（references/roles/exhibits.md）。
  */
 export const SUPERSEDED = [
   'no figure on the page',
@@ -76,7 +79,7 @@ function boxes(svg) {
     const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((name) => num(tag, name));
     return {
       size: `${w}x${h}`,
-      deep: /\bclass\s*=\s*["'][^"']*\bs-deep\b/i.test(tag),
+      deep: /\bclass\s*=\s*["'][^"']*\bs-(?:(?:red|green|blue)-)?deep\b/i.test(tag),
       labelled: texts.some(([tx, ty]) => tx >= x && tx <= x + w && ty >= y && ty <= y + h),
     };
   });
@@ -96,11 +99,64 @@ export function isBoxedTable(svg) {
 /** 1 つのセルに、変化の組（45.9→47.3）が 2 つ以上、または / で区切った数値が 3 つ以上ある。 */
 const crowdedCell = (text) => (text.match(/\d[\d.,]*\s*%?\s*(?:→|->)\s*\d/g) ?? []).length >= 2 || /\d[\d.,]*%?(?:\s+\/\s+\d[\d.,]*%?){2,}/.test(text);
 
+/**
+ * 図の中の文字と、その文字が入っている一番小さい箱の色。表の中の印（c-red など）も同じ形で返す。
+ * 同じ名前が、図によって違う色になっていないかを調べるのに使う。
+ */
+function colouredLabels(html) {
+  const found = [];
+  for (const svg of html.match(/<svg\b[\s\S]*?<\/svg>/gi) ?? []) {
+    const rects = [...svg.matchAll(/<rect\b[^>]*>/gi)].map(([tag]) => {
+      const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((name) => num(tag, name));
+      return { x, y, w, h, hue: hueOf(tag.match(/\bclass\s*=\s*["']([^"']*)["']/i)?.[1] ?? '') };
+    });
+    for (const [tag, inner] of [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/gi)]) {
+      const [tx, ty] = [num(tag, 'x'), num(tag, 'y')];
+      const holder = rects.filter((r) => tx >= r.x && tx <= r.x + r.w && ty >= r.y && ty <= r.y + r.h).sort((p, q) => p.w * p.h - q.w * q.h)[0];
+      if (holder?.hue) found.push({ label: plain(inner), hue: holder.hue });
+    }
+  }
+  for (const m of html.matchAll(/<span\b[^>]*\bclass\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/span>/gi)) {
+    if (/(?:^|\s)c-/.test(m[1])) found.push({ label: plain(m[2]), hue: hueOf(m[1]) });
+  }
+  // 数値だけの文字は、名前ではないので比べない。
+  return found.filter((f) => f.hue && /[^\d\s.,%+-]/.test(f.label));
+}
+
+/** 色の意味が、1 つのレポートの中で 1 通りに決まっているか。 */
+function checkColors(source, shown) {
+  const ng = [];
+  const warn = [];
+  const declared = source.match(/<meta\s+name=["']report-colors["']\s+content=["']([^"']*)["']/i)?.[1] ?? '';
+  const { meanings, errors } = parseColors(declared);
+  for (const error of errors) ng.push(`colors の書き方: ${error}`);
+  const all = shown.map((e) => e.html).join('\n');
+  const missing = huesIn(all).filter((hue) => !meanings[hue]);
+  if (missing.length) ng.push(`意味を宣言していない色がある（${missing.map((h) => HUE_NAMES[h]).join('、')}）。冒頭のコメントの colors に「${missing[0]}=意味」を書く`);
+  const values = HUES.map((h) => meanings[h]).filter(Boolean);
+  if (new Set(values).size < values.length) ng.push('違う色に同じ意味を宣言している。1 つの意味には 1 つの色を使う');
+
+  const byLabel = new Map();
+  for (const { label, hue } of shown.flatMap((e) => colouredLabels(e.html))) byLabel.set(label, (byLabel.get(label) ?? new Set()).add(hue));
+  const mixed = [...byLabel].filter(([, hues]) => hues.size > 1);
+  if (mixed.length) ng.push(`同じ名前に違う色が付いている（${mixed.slice(0, 3).map(([label, hues]) => `「${label}」が${[...hues].map((h) => HUE_NAMES[h]).join('と')}`).join('、')}）。レポート全体で同じ色にする`);
+
+  // 機械学習の図の塗りは、赤が学習する部品、青が凍結した部品に決まっている。
+  for (const [cls, hue, word] of [['m-train', 'red', '学習'], ['m-frozen', 'blue', '凍結']]) {
+    if (new RegExp(`\\b${cls}\\b`).test(all) && meanings[hue] && !meanings[hue].includes(word)) ng.push(`機械学習の図では${HUE_NAMES[hue]}が「${word}する部品」を表すのに、colors では「${meanings[hue]}」になっている。ほかの図の色を変える`.replace('凍結する', '凍結した'));
+  }
+
+  const direct = shown.filter((e) => /\b(?:fill|stroke)\s*[=:]\s*["']?\s*(?:#[0-9a-f]{3,8}|rgba?\(|hsla?\(|(?:red|green|blue|orange|yellow|purple|pink|teal|navy|gold)\b)/i.test(e.html) || /\bstyle\s*=\s*["'][^"']*\bcolor\s*:/i.test(e.html)).length;
+  if (direct) warn.push(`色を直接書いた図か表が ${direct} 個ある。色は部品のクラス（s-red、s-green、s-blue など）で付ける。直接書いた色は、凡例と一貫性の検査の対象にならない`);
+  return { ng, warn };
+}
+
 export function checkReport(source) {
   const ng = [];
   const warn = [];
   const css = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-  const body = (source.split(/<body\b[^>]*>/i)[1] ?? '').split(/<\/body>/i)[0];
+  // 自動で付く凡例は、結論の一文と表の間に入るので、同じ長さの空白にして読む。
+  const body = (source.split(/<body\b[^>]*>/i)[1] ?? '').split(/<\/body>/i)[0].replace(/<p class="color-key">[\s\S]*?<\/p>/g, (m) => ' '.repeat(m.length));
   // 文体の検査は、コード・コマンド・引用を除いた本文だけを見る（japanese-style.md の例外）。
   // 機械学習の図の中の炎と雪の記号は、絵文字の検査の対象から外す。
   const prose = strip(strip(body.replace(ARCH_SVG, (m) => m.replace(ARCH_ICONS, '')), 'script|style'), 'pre|code|blockquote').replace(/<[^>]+>/g, ' ');
@@ -163,7 +219,7 @@ export function checkReport(source) {
     if (missing.length) ng.push(`3 区分のうち「${missing.join('」「')}」がない。調査・原因分析・計測の報告でなければ、冒頭のコメントの triage: を none にする`);
   }
 
-  // ── WARN: 図と表の結論（SKILL.md「図と表の結論」） ──
+  // ── WARN: 図と表の結論 ──
   const shown = exhibits(body);
   const names = (list) => list.slice(0, 3).map((e) => `${e.kind}「${(e.claim || plain(e.html.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i)?.[1] ?? e.html.match(/<th\b[^>]*>([\s\S]*?)<\/th>/i)?.[1] ?? '')).slice(0, 24)}」`).join('、');
   const noClaim = shown.filter((e) => !e.claim);
@@ -171,12 +227,17 @@ export function checkReport(source) {
   const topicOnly = shown.filter((e) => e.claim && isTopicOnly(e.claim));
   if (topicOnly.length) warn.push(`題が話題の名前で終わっている図か表が ${topicOnly.length} 個ある（${names(topicOnly)}）。「何がどうだ」まで書く`);
 
-  // ── WARN: 表で足りる図、濃い面の使いすぎ（SKILL.md「図か、表か、文章か」「図」） ──
+  // ── NG: 色の意味の一貫性 ──
+  const colors = checkColors(source, shown);
+  ng.push(...colors.ng);
+  warn.push(...colors.warn);
+
+  // ── WARN: 表で足りる図、濃い面の使いすぎ（references/roles/exhibits.md「図」） ──
   const figures = shown.filter((e) => e.kind === '図');
   const boxed = figures.filter((e) => isBoxedTable(firstSvg(e.html)));
   if (boxed.length) warn.push(`同じ大きさの箱に文字を並べただけの図が ${boxed.length} 個ある（${names(boxed)}）。位置、長さ、矢印に意味がなければ、表にする`);
   const manyDeep = figures.filter((e) => boxes(firstSvg(e.html)).filter((b) => b.deep && b.labelled).length >= 2);
-  if (manyDeep.length) warn.push(`濃い箱（s-deep）が 2 個以上ある図が ${manyDeep.length} 個ある（${names(manyDeep)}）。濃くするのは、結論が指す 1 か所だけにする`);
+  if (manyDeep.length) warn.push(`濃い箱（s-red-deep など）が 2 個以上ある図が ${manyDeep.length} 個ある（${names(manyDeep)}）。濃くするのは、結論が指す 1 か所だけにする`);
 
   // ── WARN: 横長の図は、スマホの幅（本文の幅は約 346 px）で文字が読めない大きさまで縮む ──
   // 同じ figure に class="fig-tall" の縦長の図があれば、スマホではそちらが表示される（brief.css）。
@@ -210,12 +271,12 @@ export function checkReport(source) {
 
   if (small.length) warn.push(`スマホの幅で文字が 9 px 未満になる図が ${small.length} 個ある（${small[0]}）。横長の図に class="fig-wide" を付け、同じ figure に縦長の図（class="fig-tall"、viewBox の幅は 340 前後）を並べる`);
 
-  // ── WARN: 機械学習の図の凡例（SKILL.md「機械学習の図」） ──
+  // ── WARN: 機械学習の図の凡例（references/roles/exhibits.md「機械学習の図」） ──
   // 炎と雪の記号は、凡例がないと初めての読み手に意味が伝わらない。凡例は <g class="fig-legend"> に置く。
   const noLegend = (body.match(ARCH_SVG) ?? []).filter((svg) => svg.match(ARCH_ICONS) && !/class\s*=\s*["'][^"']*\bfig-legend\b/i.test(svg)).length;
   if (noLegend) warn.push(`炎か雪の記号を使っているのに凡例のない図が ${noLegend} 個ある。図の中に <g class="fig-legend"> を置き、記号と塗りの意味を書く`);
 
-  // ── WARN: 読みにくい表（SKILL.md「表」） ──
+  // ── WARN: 読みにくい表 ──
   let crowded = 0;
   for (const { kind, html } of shown) {
     if (kind !== '表') continue;

@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { checkSource } from '../skills/html-report/scripts/check.mjs';
 import { SUPERSEDED, checkReport, isTopicOnly } from '../skills/html-report/scripts/check-report.mjs';
-import { assemble, bodySkeleton, dateWithWeekday, isFragment, readerPage, reportSkeleton, sizeFigures } from '../skills/html-report/scripts/new-page.mjs';
+import { assemble, bodySkeleton, dateWithWeekday, compose, exhibitsFragment, isFragment, parseExhibits, readerPage, reportSkeleton, sizeFigures } from '../skills/html-report/scripts/new-page.mjs';
 import { loadConfig, publishFile, slugify } from '../skills/html-report/scripts/publish.mjs';
 
 // テストは利用者の設定（~/.config/html-report/config.json）を読まない。読むと、公開先が S3 のときに本番のサイトへページを置く。
@@ -128,10 +128,10 @@ const grid = (cls) => [10, 120, 230, 340].map((x) => box(x, 10, cls)).join('') +
 test('濃い面がない図は WARN にならず、文字の入った濃い箱が 2 個以上あると WARN', () => {
   const arrow = '<path class="s-arrow" d="M112,20 L118,25 L112,30 Z"/>';
   assert.deepEqual(checkSource(withFigure(box(10, 10) + arrow + box(120, 10) + box(230, 10))).warn, []);
-  assert.deepEqual(checkSource(withFigure(box(10, 10) + arrow + box(120, 10, 's-deep'))).warn, []);
-  assert.ok(has(checkSource(withFigure(box(10, 10, 's-deep') + arrow + box(120, 10, 's-deep'))).warn, '濃い箱（s-deep）が 2 個以上'));
+  assert.deepEqual(checkSource(withFigure(box(10, 10) + arrow + box(120, 10, 's-blue-deep'))).warn, []);
+  assert.ok(has(checkSource(withFigure(box(10, 10, 's-blue-deep') + arrow + box(120, 10, 's-blue-deep'))).warn, 'が 2 個以上ある図'));
   // 強調した系列の棒は、文字の入った箱ではないので数えない。
-  const bars = [10, 60, 110, 160].map((x, i) => `<rect class="s-deep" x="${x}" y="${20 + i * 10}" width="30" height="${100 - i * 10}"/>`).join('');
+  const bars = [10, 60, 110, 160].map((x, i) => `<rect class="s-blue-deep" x="${x}" y="${20 + i * 10}" width="30" height="${100 - i * 10}"/>`).join('');
   assert.ok(!has(checkSource(withFigure(bars)).warn, '濃い箱'));
 });
 
@@ -211,6 +211,109 @@ test('横長の図の viewBox が 860 前後でないと NG、小さい文字も
   assert.ok(has(checkSource(tallWide).ng, 'fig-tall の viewBox の幅が 400'));
   const tiny = cleanFragment.replace('font-size="16"', 'font-size="11"');
   assert.ok(has(checkSource(tiny).ng, 'fig-wide に 11 px の文字がある'));
+});
+
+// colors の宣言と、図の中身を差し替えたページ。
+const coloured = (colors, inner) => checkSource(cleanFragment
+  .replace(/^colors: .*$/m, `colors: ${colors}`)
+  .replace(/(<svg class="fig-wide"[^>]*>)[\s\S]*?(<\/svg>)[\s\S]*?(<svg class="fig-tall"[^>]*>)[\s\S]*?<\/svg>/, `$1${inner}$2$3${inner}$2`));
+const named = (cls, name, x) => `<rect class="${cls}" x="${x}" y="10" width="90" height="30"/><text class="on-light" x="${x + 45}" y="30" font-size="12">${name}</text>`;
+const flow = '<path class="s-arrow" d="M104,20 L110,25 L104,30 Z"/>';
+
+test('赤・緑・青は、意味を宣言すれば使える。宣言がない色は NG', () => {
+  const figure = named('s-red', '停止', 10) + flow + named('s-green-deep', '続行', 115) + named('s-blue', '待機', 220);
+  assert.deepEqual(coloured('red=止める, green=進める、blue=待つ', figure), { ng: [], warn: [] });
+  assert.ok(has(coloured('red=止める, green=進める', figure).ng, '意味を宣言していない色がある（青）'));
+  assert.ok(has(coloured('red=止める, green=止める, blue=待つ', figure).ng, '違う色に同じ意味'));
+  assert.ok(has(coloured('red=止める, green=進める, blue=待つ, orange=注意', figure).ng, 'colors の書き方'));
+  assert.ok(has(coloured('red=止める, red=進める, blue=待つ, green=x', figure).ng, 'red が 2 回'));
+  // 前の版の s-deep は、青の濃い面として扱う。
+  assert.ok(has(coloured('', named('s-deep', '停止', 10)).ng, '意味を宣言していない色がある（青）'));
+  // 色を使わないレポートは、宣言がなくてよい。
+  assert.deepEqual(coloured('', named('s-tile', '停止', 10) + flow + named('s-tile', '続行', 115)).ng, []);
+});
+
+test('同じ名前が違う色になっていると NG。表の印も同じ規則で比べる', () => {
+  const all = 'red=止める, green=進める, blue=待つ';
+  const mixed = coloured(all, named('s-red', '受付', 10) + flow + named('s-green', '受付', 115));
+  assert.ok(has(mixed.ng, '「受付」が赤と緑'), mixed.ng.join());
+  // 数値は名前ではないので、色が違ってもよい。
+  assert.deepEqual(coloured(all, named('s-red', '4.5', 10) + flow + named('s-green', '4.5', 115)).ng, []);
+  // 大きい色の枠の中にある箱の文字は、内側の箱の色で比べる。
+  const region = '<rect class="s-green" x="2" y="2" width="102" height="60"/>';
+  assert.deepEqual(coloured(all, region + named('s-red', '受付', 10) + flow + named('s-red', '受付', 115)).ng, []);
+  const table = (cls) => checkSource(withFigure(named('s-red', '受付', 10) + flow + named('s-red', '確認', 115))
+    .replace(/(<meta name="report-colors" content=")[^"]*/, `$1${all}`).replace('<td>案A</td>', `<td><span class="${cls}">受付</span></td>`)).ng;
+  assert.deepEqual(table('c-red'), []);
+  assert.ok(has(table('c-blue'), '「受付」が赤と青'));
+});
+
+test('凡例は宣言から自動で付き、使った色だけを、図と表の結論の後ろに出す', () => {
+  const page = assemble(cleanFragment.replace(/^colors: .*$/m, 'colors: red=<止める>, blue=待つ').replace('<td>案A</td>', '<td><span class="c-red">案A</span></td>'));
+  const keys = [...page.matchAll(/<p class="color-key">.*?<\/p>/g)].map((m) => m[0]);
+  assert.deepEqual(keys, ['<p class="color-key"><span class="key-blue">待つ</span></p>', '<p class="color-key"><span class="key-red">&lt;止める&gt;</span></p>']);
+  assert.match(page, /一文で書く<\/p><p class="color-key"><span class="key-blue">/);
+  assert.match(page, /<p class="color-key"><span class="key-red">&lt;止める&gt;<\/span><\/p><div class="table-wrap">/);
+  // 凡例が間に入っても、表の結論の一文は見つかる。
+  assert.ok(!has(checkReport(page).warn, '結論の一文がない'));
+});
+
+test('機械学習の図の赤と青は、ほかの図でも同じ意味でだけ使える', () => {
+  const ml = named('m-train', 'MLP', 10) + flow + named('m-frozen', 'ViT', 115) + named('s-red', 'Head', 220);
+  assert.deepEqual(coloured('red=学習する部品, blue=凍結した部品', ml).ng, []);
+  assert.ok(has(coloured('red=止める', ml).ng, '赤が「学習する部品」'));
+  assert.ok(has(coloured('red=学習する部品, blue=待つ', ml).ng, '青が「凍結した部品」'));
+});
+
+test('図と表に色を直接書くと WARN', () => {
+  const plainFigure = named('s-tile', '停止', 10) + flow;
+  for (const direct of ['<rect fill="#ff8800" x="1" y="1" width="5" height="5"/>', '<rect style="fill:rgb(1,2,3)" x="1" y="1" width="5" height="5"/>']) assert.ok(has(coloured('', plainFigure + direct).warn, '色を直接書いた'), direct);
+  assert.ok(!has(coloured('', `${plainFigure}<rect fill="none" x="1" y="1" width="5" height="5"/>`).warn, '色を直接書いた'));
+  assert.ok(has(checkSource(clean.replace('<td>42</td>', '<td><b style="color:#b4541a">42</b></td>')).warn, '色を直接書いた'));
+});
+
+const exhibitsFile = `<!-- html-report
+colors: blue=この色が表すもの
+-->
+<!-- exhibit: E1 -->
+${cleanFragment.match(/<figure[\s\S]*?<\/figure>/)[0]}
+
+<!-- exhibit: T2 -->
+${cleanFragment.match(/<p class="claim">[^<]*<\/p>\s*<div class="table-wrap">[\s\S]*?<\/div>/)[0]}
+`;
+const bodyFile = cleanFragment.replace(/^colors: .*\n/m, '').replace(/<figure[\s\S]*?<\/figure>/, '<!-- exhibit: E1 -->').replace(/<p class="claim">[^<]*<\/p>\s*<div class="table-wrap">[\s\S]*?<\/div>/, '<!-- exhibit: T2 -->');
+
+test('本文と図表を合成すると、1 つのファイルで書いたときと同じ検査結果になる', () => {
+  const merged = compose(bodyFile, exhibitsFile);
+  assert.ok(!merged.includes('exhibit:'));
+  assert.match(merged, /^<!-- html-report[\s\S]*?colors: blue=この色が表すもの\n-->/);
+  assert.deepEqual(checkSource(merged), { ng: [], warn: [] });
+  assert.equal(checkSource(exhibitsFragment(exhibitsFile)).ng.length, 0);
+});
+
+test('差し込み位置と図表が 1 対 1 でなければ、合成を止める', () => {
+  assert.throws(() => compose(bodyFile.replace('exhibit: T2', 'exhibit: E9'), exhibitsFile), /図表ファイルにない差し込み位置がある（E9）/);
+  assert.throws(() => compose(bodyFile.replace('<!-- exhibit: T2 -->', ''), exhibitsFile), /差し込み位置のない図表がある（T2）/);
+  assert.throws(() => compose(bodyFile.replace('<!-- exhibit: T2 -->', '<!-- exhibit: T2 --><!-- exhibit: T2 -->'), exhibitsFile), /2 か所に差し込んでいる（T2）/);
+  assert.throws(() => parseExhibits(exhibitsFile.replace('exhibit: T2', 'exhibit: E1')), /E1 が 2 回ある/);
+  assert.throws(() => compose(bodyFile.replace('triage: required', 'triage: required\ncolors: red=別の意味'), exhibitsFile), /色の宣言は図表ファイルにだけ書く/);
+});
+
+test('差し込み前の本文は公開できず、--draft の検査だけを通る', () => {
+  assert.ok(has(checkSource(bodyFile).ng, '図表の差し込み位置が残っている（E1、T2）'));
+  assert.deepEqual(checkSource(bodyFile, { draft: true }), { ng: [], warn: [] });
+  // 図がまだなくても、目印の後ろの段落が 2 つ以上あることを知らせる。
+  const long = bodyFile.replace('<!-- exhibit: E1 -->', '<!-- exhibit: E1 --><p>一つ目の段落です。</p>');
+  assert.ok(has(checkSource(long, { draft: true }).warn, 'two or more paragraphs follow a figure'));
+});
+
+test('手順書にある部品のクラスは、スタイルに定義がある', () => {
+  const root = new URL('../skills/html-report/', import.meta.url);
+  const css = ['brief.css', 'report.css'].map((f) => readFileSync(new URL(`assets/${f}`, root), 'utf8')).join('\n');
+  const docs = ['references/roles/exhibits.md', 'references/components.md'].map((f) => readFileSync(new URL(f, root), 'utf8')).join('\n');
+  const classes = new Set([...docs.matchAll(/`((?:s|l|c)-(?:red|green|blue)(?:-deep)?)`/g)].map((m) => m[1]));
+  assert.ok(classes.size >= 11, [...classes].join());
+  for (const name of classes) assert.match(css, new RegExp(`\\.${name}(?![\\w-])`), name);
 });
 
 test('slugify は英小文字、数字、ハイフンだけにする', () => {

@@ -27,7 +27,7 @@ Mac / スマホのブラウザ                             │  index.html app/ 
 | 順 | 場所 | 内容 |
 |---|---|---|
 | 1 | `skills/html-report/SKILL.md` | エージェントが従う手順。この仕組みの入口 |
-| 2 | `skills/html-report/scripts/` | `cli.mjs` から `new-page.mjs`（ひな形と組み立て）、`check.mjs` と `check-report.mjs`（検査）、`publish.mjs`（公開）、`inbox.mjs`（返事の読み取り） |
+| 2 | `skills/html-report/scripts/` | `cli.mjs` から `new-page.mjs`（ひな形と組み立て）、`check.mjs` と `check-report.mjs`（検査）、`colors.mjs`（図と表の色）、`publish.mjs`（公開）、`inbox.mjs`（返事の読み取り） |
 | 3 | `web/app/app.js` | 一覧と閲覧の画面。約 300 行で、通信、状態、表示、ページからの依頼の順に並ぶ |
 | 4 | `functions/auth/` | `handler.mjs`（ログインの流れ）、`cookies.mjs`（署名付き Cookie）、`state.mjs`（OAuth の state） |
 | 5 | `functions/api/handler.mjs` | 既読、ピン、判断の返事（インボックス）の保存 |
@@ -108,6 +108,10 @@ S3 へ送れないとき（AWS のセッション切れなど）は、ローカ�
 | エージェントは本文だけを書き、スタイルは公開時に付ける | 完成形は約 28 KB、本文は約 5 KB。報告のたびに CSS がモデルの入力を通るのを避ける |
 | `create-html` の検査は改変せずに複製し、足す検査は別ファイルにする | 元のリポジトリの更新を、ファイルの置き換えで取り込める |
 | `create-html` の検査のうち、図を増やす方向の 4 つを採らない（`check-report.mjs` の `SUPERSEDED`） | 表で足りる内容が箱の図になり、要点のない所が濃い色になっていた。過去の図と表 10 個の点検で、「言いたいことがわからない」が 6 個で最多だった |
+| ページを図表、本文、検査の 3 つのサブエージェントで作り、会話にはメモと短い結果だけを残す（`SKILL.md`、`references/roles/`） | SVG と検査の出力が会話の文脈を埋めるのを避ける。検査の役は作り手の説明を知らないので、初めて読む人の目で確かめられる |
+| スキルの `context: fork` は使わない | サブエージェントに会話の内容が渡らず、報告の材料を別に書く必要がある。1 つのエージェントが全部を作るので、検査が独立しない。claude.ai はこの設定を含むスキルを受け付けない |
+| 図表と本文を別のファイルに書き、`compose` で合成する | 2 つの役が同時に書ける。本文の役が SVG を読まずに済む |
+| 赤・緑・青の意味を `colors` で 1 回だけ宣言し、凡例を自動で付ける（`colors.mjs`） | 図ごとに凡例を書くと、同じ色が図によって違う意味になる |
 | CloudFront のディストリビューションを 1 つにする | 独自ドメインなしで動かすため。ドメインの分離の代わりに `sandbox` と枠で隔てる |
 | Lambda の設定の一部を Parameter Store から読む | CloudFront、Function URL、Lambda の依存の循環を避ける（`infra/README.md`） |
 | 署名付き Cookie を `node:crypto` で作る | Lambda の実行環境にない SDK のパッケージを zip に入れずに済む |

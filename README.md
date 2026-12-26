@@ -60,6 +60,8 @@ html-report check /tmp/report.html                   # 公開される形に組�
 html-report publish /tmp/report.html                 # 検査してから公開する
 html-report build /tmp/report.html /tmp/full.html    # 公開せずに 1 枚の HTML に書き出す
 html-report reader-page /tmp/report.html /tmp/reader.html   # 読者テスト用に、図と表だけのページを書き出す
+html-report exhibits /tmp/e.html /tmp/view.html      # 図表ファイルを検査し、見た目を確かめるページを書き出す
+html-report compose /tmp/b.html /tmp/e.html /tmp/report.html  # 本文の差し込み位置に図表を入れる
 html-report sync                                     # ローカルにだけあるページを S3 へ送る
 html-report where                                    # 公開先を表示する
 html-report inbox                                    # サイトで送られた判断の返事と依頼のうち、取り込み待ちのものを表示する
