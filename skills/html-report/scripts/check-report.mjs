@@ -15,13 +15,86 @@ const ARCH_ICONS = /\u{1F525}|\u2744\uFE0F?/gu;
 /**
  * vendor の検査に渡す前に、html-report の規則と食い違う箇所を、同じ長さの別の文字に置き換える。位置はずれない。
  *   - 項目数の上限（4 項目で WARN）を当てはめないリストを空白にする。
- *   - 機械学習の図は青の濃い面を使わないので、「濃い面がない」の WARN の対象から外す（fig-arch を s-ink に読み替える）。
+ *   - 結論の一文（p.claim）を、図の後ろの段落の数に入れない p.note に読み替える。
  */
 export function maskForUpstream(source) {
   return source
     .replace(/<(ul|ol)\b[^>]*class="[^"]*\b(?:triage-list|src-list)\b[\s\S]*?<\/\1>/gi, (m) => ' '.repeat(m.length))
-    .replace(/(<svg\b[^>]*\bclass\s*=\s*["'][^"']*)\bfig-arch\b/gi, '$1s-ink   ');
+    .replaceAll('<p class="claim"', '<p class="note" ');
 }
+
+/**
+ * vendor の検査のうち、html-report では採らないもの。メッセージの一部で見分ける。
+ * どれも「図を増やす」「濃い面を必ず置く」方向に働き、表で足りる内容を箱の図に、要点のない所を濃い色にしていた。
+ * 図にするかどうかは、節や行の数で決めず、位置・長さ・矢印に意味があるかで決める（SKILL.md「図か、表か、文章か」）。
+ */
+export const SUPERSEDED = [
+  'no figure on the page',
+  'sections have no figure',
+  'figure(s) have no deep fill',
+  '-row table; regroup it',
+];
+
+export function dropSuperseded(lines) {
+  return lines.filter((line) => !SUPERSEDED.some((part) => line.includes(part)));
+}
+
+const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+const num = (tag, name) => Number(tag.match(new RegExp(`\\s${name}\\s*=\\s*["'](-?[\\d.]+)`, 'i'))?.[1]);
+
+/**
+ * 図と表を、出てくる順に並べる。claim は結論の一文（<p class="claim">）で、なければ空文字。
+ * 図では figure の中の最初の要素、表では .table-wrap の直前の要素に置く。
+ */
+export function exhibits(body) {
+  const found = [];
+  const outside = body.replace(/<figure\b[^>]*>([\s\S]*?)<\/figure>/gi, (html, inner, index) => {
+    const claim = inner.match(/^\s*(?:<!--[\s\S]*?-->\s*)*<p\b[^>]*\bclass\s*=\s*["'][^"']*\bclaim\b[^>]*>([\s\S]*?)<\/p>/i);
+    found.push({ kind: '図', index, html, claim: plain(claim?.[1] ?? '') });
+    return ' '.repeat(html.length);
+  });
+  for (const m of outside.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
+    const before = outside.slice(0, m.index).replace(/<div\b[^>]*\btable-wrap\b[^>]*>\s*$/i, '');
+    const claim = before.match(/<p\b[^>]*\bclass\s*=\s*["'][^"']*\bclaim\b[^>]*>((?:(?!<\/p>)[\s\S])*)<\/p>\s*$/i);
+    found.push({ kind: '表', index: m.index, html: m[0], claim: plain(claim?.[1] ?? '') });
+  }
+  return found.sort((x, y) => x.index - y.index);
+}
+
+/** 「1 件の録音の状態」のように、話題の名前だけで終わる題かどうか。「〜は」があれば結論とみなす。 */
+export function isTopicOnly(claim) {
+  const text = claim.replace(/[（(][^）)]*[）)]/g, '').replace(/[。．.\s]+$/, '').trim();
+  if (/は/.test(text)) return false;
+  if (/(?:図|表|一覧|まで|もの|こと|ところ|流れ|違い|決まり|大きさ|長さ|速さ)$/.test(text)) return true;
+  return !/が/.test(text) && !/[ぁ-ん]$/.test(text);
+}
+
+/** SVG の中の箱と、その箱に文字が入っているか。 */
+function boxes(svg) {
+  const texts = [...svg.matchAll(/<text\b[^>]*>/gi)].map((m) => [num(m[0], 'x'), num(m[0], 'y')]);
+  return [...svg.matchAll(/<rect\b[^>]*>/gi)].map(([tag]) => {
+    const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((name) => num(tag, name));
+    return {
+      size: `${w}x${h}`,
+      deep: /\bclass\s*=\s*["'][^"']*\bs-deep\b/i.test(tag),
+      labelled: texts.some(([tx, ty]) => tx >= x && tx <= x + w && ty >= y && ty <= y + h),
+    };
+  });
+}
+
+/** 図の中の 1 枚目の SVG。横長と縦長は同じ内容なので、1 枚だけ見る。 */
+const firstSvg = (html) => html.match(/<svg\b[\s\S]*?<\/svg>/i)?.[0] ?? '';
+
+/** 矢印も線もなく、文字の入った同じ大きさの箱が並ぶだけの図。表を箱で描いたもの。 */
+export function isBoxedTable(svg) {
+  if (/<(?:line|polyline|path|circle|ellipse|polygon)\b/i.test(svg)) return false;
+  const all = boxes(svg);
+  const labelled = all.filter((b) => b.labelled).length;
+  return labelled >= 4 && labelled >= all.length * 0.8 && new Set(all.map((b) => b.size)).size <= 2;
+}
+
+/** 1 つのセルに、変化の組（45.9→47.3）が 2 つ以上、または / で区切った数値が 3 つ以上ある。 */
+const crowdedCell = (text) => (text.match(/\d[\d.,]*\s*%?\s*(?:→|->)\s*\d/g) ?? []).length >= 2 || /\d[\d.,]*%?(?:\s+\/\s+\d[\d.,]*%?){2,}/.test(text);
 
 export function checkReport(source) {
   const ng = [];
@@ -90,11 +163,20 @@ export function checkReport(source) {
     if (missing.length) ng.push(`3 区分のうち「${missing.join('」「')}」がない。調査・原因分析・計測の報告でなければ、冒頭のコメントの triage: を none にする`);
   }
 
-  // ── 図の省略: figures: none は短い報告だけに使う（SKILL.md「ページの構成」） ──
-  // figures: none にすると、vendor の「図のない節が多い」の WARN も出なくなるので、ここで止める。
-  const figuresNone = /<meta\s+name=["']brief-figures["']\s+content=["']none["']/i.test(source);
-  const sectionCount = body.split(/<section\b/i).length - 1;
-  if (figuresNone && sectionCount >= 3) ng.push(`figures: none なのに節が ${sectionCount} 個ある。節が 3 つ以上の報告では図を省かない。節ごとに図を描き、冒頭のコメントを figures: required に戻す`);
+  // ── WARN: 図と表の結論（SKILL.md「図と表の結論」） ──
+  const shown = exhibits(body);
+  const names = (list) => list.slice(0, 3).map((e) => `${e.kind}「${(e.claim || plain(e.html.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i)?.[1] ?? e.html.match(/<th\b[^>]*>([\s\S]*?)<\/th>/i)?.[1] ?? '')).slice(0, 24)}」`).join('、');
+  const noClaim = shown.filter((e) => !e.claim);
+  if (noClaim.length) warn.push(`結論の一文がない図か表が ${noClaim.length} 個ある（${names(noClaim)}）。図は figure の先頭、表は table-wrap の直前に <p class="claim"> を置く。一文で書けないなら、載せない`);
+  const topicOnly = shown.filter((e) => e.claim && isTopicOnly(e.claim));
+  if (topicOnly.length) warn.push(`題が話題の名前で終わっている図か表が ${topicOnly.length} 個ある（${names(topicOnly)}）。「何がどうだ」まで書く`);
+
+  // ── WARN: 表で足りる図、濃い面の使いすぎ（SKILL.md「図か、表か、文章か」「図」） ──
+  const figures = shown.filter((e) => e.kind === '図');
+  const boxed = figures.filter((e) => isBoxedTable(firstSvg(e.html)));
+  if (boxed.length) warn.push(`同じ大きさの箱に文字を並べただけの図が ${boxed.length} 個ある（${names(boxed)}）。位置、長さ、矢印に意味がなければ、表にする`);
+  const manyDeep = figures.filter((e) => boxes(firstSvg(e.html)).filter((b) => b.deep && b.labelled).length >= 2);
+  if (manyDeep.length) warn.push(`濃い箱（s-deep）が 2 個以上ある図が ${manyDeep.length} 個ある（${names(manyDeep)}）。濃くするのは、結論が指す 1 か所だけにする`);
 
   // ── WARN: 横長の図は、スマホの幅（本文の幅は約 346 px）で文字が読めない大きさまで縮む ──
   // 同じ figure に class="fig-tall" の縦長の図があれば、スマホではそちらが表示される（brief.css）。
@@ -133,15 +215,15 @@ export function checkReport(source) {
   const noLegend = (body.match(ARCH_SVG) ?? []).filter((svg) => svg.match(ARCH_ICONS) && !/class\s*=\s*["'][^"']*\bfig-legend\b/i.test(svg)).length;
   if (noLegend) warn.push(`炎か雪の記号を使っているのに凡例のない図が ${noLegend} 個ある。図の中に <g class="fig-legend"> を置き、記号と塗りの意味を書く`);
 
-  // ── WARN: 文章だけの表（SKILL.md「機械学習の図」の差分図） ──
-  // 見出しの列（1 列目）を除いたセルのうち、数字を含むセルが半分に満たない表は、条件や案を文章で比べている。
-  let textTables = 0;
-  for (const table of body.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
-    const rows = [...(table[0].split(/<tbody\b[^>]*>/i)[1] ?? '').matchAll(/<tr\b[\s\S]*?<\/tr>/gi)];
-    const cells = rows.flatMap((r) => [...r[0].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].slice(1).map((c) => c[1].replace(/<[^>]+>/g, '')));
-    if (cells.length >= 4 && cells.filter((c) => /\d/.test(c)).length < cells.length / 2) textTables += 1;
+  // ── WARN: 読みにくい表（SKILL.md「表」） ──
+  let crowded = 0;
+  for (const { kind, html } of shown) {
+    if (kind !== '表') continue;
+    const rows = [...(html.split(/<tbody\b[^>]*>/i)[1] ?? '').matchAll(/<tr\b[\s\S]*?<\/tr>/gi)].map((r) => r[0]);
+    crowded += rows.flatMap((r) => [...r.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)]).filter((c) => crowdedCell(plain(c[1]))).length;
+    if (rows.length >= 10) warn.push(`${rows.length} 行の表がある。結論に要る行だけを残し、「変わらない」などの行は表の下の一文にまとめる`);
   }
-  if (textTables) warn.push(`数値のセルが半分に満たない表が ${textTables} 個ある。条件や案の比較は、同じ配置の図で変えた部品だけに色を付け、理由を図の下に箇条書きで書く。表は計測した数値に使う`);
+  if (crowded) warn.push(`数値の組が 2 つ以上入ったセルが ${crowded} 個ある。1 つのセルに 1 つの値にし、指標が違うものは表を分ける`);
 
   // ── WARN: 読み直す箇所 ──
   const effect = prose.match(/効く|効きま|効果があ|改善(?:する|しま|され|でき)|向上(?:する|しま|させ)|有利|強い/g) ?? [];

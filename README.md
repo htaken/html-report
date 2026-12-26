@@ -59,6 +59,7 @@ html-report new-page /tmp/report.html --title "題"   # 本文だけのひな形
 html-report check /tmp/report.html                   # 公開される形に組み立てて検査する。NG があれば終了コード 1
 html-report publish /tmp/report.html                 # 検査してから公開する
 html-report build /tmp/report.html /tmp/full.html    # 公開せずに 1 枚の HTML に書き出す
+html-report reader-page /tmp/report.html /tmp/reader.html   # 読者テスト用に、図と表だけのページを書き出す
 html-report sync                                     # ローカルにだけあるページを S3 へ送る
 html-report where                                    # 公開先を表示する
 html-report inbox                                    # サイトで送られた判断の返事と依頼のうち、取り込み待ちのものを表示する

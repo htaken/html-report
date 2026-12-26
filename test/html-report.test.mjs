@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { checkSource } from '../skills/html-report/scripts/check.mjs';
-import { checkReport } from '../skills/html-report/scripts/check-report.mjs';
-import { assemble, bodySkeleton, dateWithWeekday, isFragment, reportSkeleton, sizeFigures } from '../skills/html-report/scripts/new-page.mjs';
+import { SUPERSEDED, checkReport, isTopicOnly } from '../skills/html-report/scripts/check-report.mjs';
+import { assemble, bodySkeleton, dateWithWeekday, isFragment, readerPage, reportSkeleton, sizeFigures } from '../skills/html-report/scripts/new-page.mjs';
 import { loadConfig, publishFile, slugify } from '../skills/html-report/scripts/publish.mjs';
 
 // テストは利用者の設定（~/.config/html-report/config.json）を読まない。読むと、公開先が S3 のときに本番のサイトへページを置く。
@@ -35,17 +35,20 @@ test('本文ファイルのまま検査でき、style を書くと NG になる'
   assert.ok(has(checkSource(cleanFragment.replace('<div class="wrap">', '<style>p{color:red}</style><div class="wrap">')).ng, '本文ファイルに <style>'));
 });
 
-test('冒頭のコメントの figures: none で、図のないページを通せる', () => {
+test('図のない報告も公開できる。節の数が増えても、図を求めない', () => {
   const noFigure = cleanFragment.replace(/<figure[\s\S]*?<\/figure>/, '');
-  assert.ok(has(checkSource(noFigure).ng, 'no figure on the page'));
-  assert.deepEqual(checkSource(noFigure.replace('figures: required', 'figures: none')).ng, []);
+  const threeSections = noFigure.replace('<section id="s2">', '<section id="s3"><h2>三つ目</h2><p>本文</p></section>\n<section id="s2">');
+  assert.ok(!/<svg/.test(noFigure));
+  assert.deepEqual(checkSource(noFigure), { ng: [], warn: [] });
+  assert.deepEqual(checkSource(threeSections), { ng: [], warn: [] });
+  // 前の版で作った本文ファイルに残っている設定は、読み飛ばす。
+  assert.deepEqual(checkSource(noFigure.replace('triage: required', 'triage: required\nfigures: required')).ng, []);
 });
 
-test('節が 3 つ以上ある報告は、figures: none でも図を省けない', () => {
-  const noFigures = cleanFragment.replace(/<figure[\s\S]*?<\/figure>/g, '').replace('figures: required', 'figures: none');
-  const threeSections = noFigures.replace('<section id="s2">', '<section id="s3"><h2>三つ目</h2><p>本文</p></section>\n<section id="s2">');
-  assert.ok(!has(checkSource(noFigures).ng, 'figures: none なのに'));
-  assert.ok(has(checkSource(threeSections).ng, 'figures: none なのに節が 3 個ある'));
+test('採らない検査の目印は、vendor の検査に今もある', () => {
+  // vendor を更新して文面が変わると、採らないはずの検査が黙って戻る。
+  const vendor = readFileSync(new URL('../skills/html-report/scripts/vendor/check-html.mjs', import.meta.url), 'utf8');
+  for (const part of SUPERSEDED) assert.ok(vendor.includes(part), part);
 });
 
 test('ひな形は、見本が残っている間は公開できない', () => {
@@ -117,17 +120,71 @@ test('炎と雪の記号は、機械学習の図（fig-arch）の中だけで使
   assert.ok(has(checkReport(withIcon(' fig-arch', '')).warn, '凡例のない図'));
 });
 
-test('機械学習の図は、濃い面がなくても WARN にならない', () => {
-  const shapes = '<rect class="m-op" x="10" y="10" width="80" height="30"/><rect class="m-op" x="110" y="10" width="80" height="30"/><rect class="m-op" x="210" y="10" width="80" height="30"/>';
-  const page = (cls) => clean.replace('<figcaption>', `<svg class="fig-wide${cls}" viewBox="0 0 860 60">${shapes}</svg><figcaption>`);
-  assert.ok(has(checkSource(page('')).warn, 'no deep fill'));
-  assert.ok(!has(checkSource(page(' fig-arch')).warn, 'no deep fill'));
+// 図の 1 枚目の SVG の中身だけを差し替えたページ。
+const withFigure = (inner) => clean.replace(/(<svg width="1118" class="fig-wide"[^>]*>)[\s\S]*?<\/svg>/, `$1${inner}</svg>`);
+const box = (x, y, cls = 's-tile', w = 100) => `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="30"/><text class="on-light" x="${x + 50}" y="${y + 20}" font-size="12">項目</text>`;
+const grid = (cls) => [10, 120, 230, 340].map((x) => box(x, 10, cls)).join('') + [10, 120, 230, 340].map((x) => box(x, 60)).join('');
+
+test('濃い面がない図は WARN にならず、文字の入った濃い箱が 2 個以上あると WARN', () => {
+  const arrow = '<path class="s-arrow" d="M112,20 L118,25 L112,30 Z"/>';
+  assert.deepEqual(checkSource(withFigure(box(10, 10) + arrow + box(120, 10) + box(230, 10))).warn, []);
+  assert.deepEqual(checkSource(withFigure(box(10, 10) + arrow + box(120, 10, 's-deep'))).warn, []);
+  assert.ok(has(checkSource(withFigure(box(10, 10, 's-deep') + arrow + box(120, 10, 's-deep'))).warn, '濃い箱（s-deep）が 2 個以上'));
+  // 強調した系列の棒は、文字の入った箱ではないので数えない。
+  const bars = [10, 60, 110, 160].map((x, i) => `<rect class="s-deep" x="${x}" y="${20 + i * 10}" width="30" height="${100 - i * 10}"/>`).join('');
+  assert.ok(!has(checkSource(withFigure(bars)).warn, '濃い箱'));
 });
 
-test('数値のセルが半分に満たない表は WARN', () => {
+test('同じ大きさの箱に文字を並べただけの図は WARN。矢印があるか、長さに差があれば出ない', () => {
+  const message = '同じ大きさの箱に文字を並べただけの図';
+  assert.ok(has(checkSource(withFigure(grid())).warn, message));
+  assert.ok(!has(checkSource(withFigure(`${grid()}<line class="s-line" x1="112" y1="25" x2="118" y2="25"/>`)).warn, message));
+  const lengths = [100, 180, 260, 340].map((w, i) => box(10, 5 + i * 32, 's-tile', w).replace('height="30"', 'height="28"')).join('');
+  assert.ok(!has(checkSource(withFigure(lengths)).warn, message));
+});
+
+test('結論の一文がない図と表は WARN', () => {
+  const claims = [...clean.matchAll(/<p class="claim">[^<]*<\/p>/g)].map((m) => m[0]);
+  assert.equal(claims.length, 2);
+  assert.ok(has(checkReport(clean.replace(claims[0], '')).warn, '結論の一文がない図か表が 1 個ある（図「'));
+  assert.ok(has(checkReport(clean.replace(claims[1], '')).warn, '結論の一文がない図か表が 1 個ある（表「'));
+  // 離れた所にある結論は、その表の題にならない。
+  assert.ok(has(checkReport(clean.replace(claims[1], `${claims[1]}<p>別の段落</p>`)).warn, '結論の一文がない'));
+});
+
+test('話題の名前で終わる題は WARN。結論の文は通る', () => {
+  for (const topic of ['1 件の録音の状態', '呼び出しごとの全体の時間（秒）', '1 つの要求が通る経路の図', '保存から削除まで', '段階と、段階ごとに失うもの', '推奨する処理の流れ', '方式ごとの容量の大きさ']) assert.ok(isTopicOnly(topic), topic);
+  for (const claim of ['録音は、コピーして 7 日たつと消える', '一様を上回ったのは 12 設定中 4 つ', '先に直すのは色の違い', '再起動でキャッシュが消える', '変える所を 4 か所に絞る', '用途は録音の前に選ぶ。同意が先に要るため']) assert.ok(!isTopicOnly(claim), claim);
+  assert.ok(has(checkReport(clean.replace(/<p class="claim">[^<]*<\/p>/, '<p class="claim">1 件の録音の状態</p>')).warn, '話題の名前で終わっている'));
+});
+
+test('文章の表は WARN にならず、値を詰め込んだセルと長い表は WARN', () => {
   const textTable = clean.replace('<td>42</td>', '<td>速い</td>').replace('<td>24</td>', '<td>遅い</td>').replace('<td><code>src/app.ts:12</code></td>', '<td>計測なし</td>');
-  assert.ok(has(checkReport(textTable).warn, '数値のセルが半分に満たない表'));
-  assert.ok(!has(checkReport(clean).warn, '数値のセル'));
+  assert.deepEqual(checkSource(textTable).warn, []);
+  const cell = (text) => checkSource(clean.replace('<td>42</td>', `<td>${text}</td>`)).warn;
+  assert.ok(has(cell('A 45.9→47.3、B 46.3→46.6'), '数値の組が 2 つ以上'));
+  assert.ok(has(cell('0.57 / 0.60 / 0.61'), '数値の組が 2 つ以上'));
+  for (const ok of ['45.9→47.3', '42 / 100', '2026/12/26', '<code>a/1/2/3</code>']) assert.deepEqual(cell(ok), [], ok);
+  const rows = (n) => checkSource(clean.replace('<tbody>', `<tbody>${'<tr><td>案</td><td>1</td><td>x</td></tr>'.repeat(n - 2)}`)).warn;
+  assert.deepEqual(rows(9), []);
+  // 図への描き直しを勧める vendor の文面は出さず、行を減らす案内だけを出す。
+  assert.equal(rows(10).length, 1);
+  assert.ok(has(rows(10), '10 行の表がある'));
+});
+
+test('読者テストのページは、図の結論と本文を隠し、表の結論は残す', () => {
+  const secret = cleanFragment
+    .replace(/<p class="claim">[^<]*<\/p>/, '<p class="claim">図の答えはこれ</p>')
+    .replace(/(<p class="claim">)[^<]*(<\/p>\s*<div class="table-wrap">)/, '$1表の題 &lt;A&gt;$2')
+    .replace(/aria-label="[^"]*"/g, 'aria-label="答えの説明"')
+    .replace('この節で言いたいことを一文で書く。', '本文の答え');
+  const { html, claims } = readerPage(secret);
+  assert.equal(claims[0], '図の答えはこれ');
+  assert.ok(html.includes('<p class="claim">表の題 &lt;A&gt;</p>'));
+  assert.ok(!html.includes('答え'));
+  assert.ok(html.includes('結論だけ濃い面'));
+  assert.ok(html.includes('<td>42</td>'));
+  assert.ok(html.includes('<h2>2</h2>'));
 });
 
 test('横長の図だけでスマホ用の図がないと WARN', () => {

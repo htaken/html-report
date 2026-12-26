@@ -4,13 +4,12 @@
 
 ## 冒頭のコメント
 
-本文ファイルの 1 行目から置く。題は一覧に出る。`triage` と `figures` は `required` か `none`。
+本文ファイルの 1 行目から置く。題は一覧に出る。`triage` は `required` か `none`。
 
 ```html
 <!-- html-report
 title: キャッシュの置き場の比較
 triage: required
-figures: required
 -->
 ```
 
@@ -32,17 +31,23 @@ figures: required
     <h2>節の見出し</h2>
     <p class="lead">この節で言いたいことを一文で書く。</p>
     <figure class="fig">
+      <p class="claim">プロセス内のキャッシュは、Redis より 18 ms 速い</p>
       <svg class="fig-wide" viewBox="0 0 860 132" role="img" aria-label="図が示す内容">…</svg>
       <svg class="fig-tall" viewBox="0 0 340 248" role="img" aria-label="図が示す内容">…</svg>
-      <figcaption>図の題</figcaption>
+      <figcaption>出典、条件、用語の説明。なければ消す</figcaption>
     </figure>
+    <p class="claim">案A の応答は、案B より 18 ms 遅い</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>項目</th><th>内容</th></tr></thead>
+      <thead><tr><th>案</th><th>応答時間（ms、低い方が良い）</th></tr></thead>
       <tbody><tr><td>案A</td><td>42</td></tr></tbody>
     </table></div>
   </section>
 </div>
 ```
+
+## 図と表の結論
+
+`<p class="claim">` に、図や表の結論を「何がどうだ」の一文で書く。図は `figure` の先頭、表は `table-wrap` の直前に置く。ない場合と、話題の名前で終わっている場合は、検査が WARN を出す。
 
 ## 前提にした知識
 
@@ -163,7 +168,3 @@ figures: required
 ## 機械学習の図
 
 モデルの構成図、パイプライン図、実験の条件を比べる差分図は、SVG の `class` に `fig-arch` を足して描く。部品と見本は [ml-figures.md](ml-figures.md) にある。
-
-## 図を省く
-
-図が要らない短い報告だけ、冒頭のコメントを `figures: none` にする。

@@ -8,7 +8,6 @@
 //   <!-- html-report
 //   title: 一覧に出す題
 //   triage: required        調査・原因分析・計測の報告は required。3 区分が要らないページは none
-//   figures: required       図が要らない短い報告だけ none
 //   -->
 //   <div class="hero">…</div>
 //   <div class="wrap">…</div>
@@ -19,6 +18,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { exhibits } from './check-report.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const asset = (name) => readFileSync(path.join(here, '..', 'assets', name), 'utf8');
@@ -52,7 +52,7 @@ export function isFragment(source) {
   return !/^\s*<!doctype/i.test(source) && FRONT.test(source);
 }
 
-/** 本文ファイルの冒頭のコメントから、題と 2 つの設定を読む。 */
+/** 本文ファイルの冒頭のコメントから、題と設定を読む。 */
 export function parseFragment(source) {
   const m = source.match(FRONT);
   if (!m) throw new Error('本文ファイルの冒頭に <!-- html-report … --> のコメントがない。html-report new-page で作り直す');
@@ -61,7 +61,7 @@ export function parseFragment(source) {
     const kv = line.match(/^\s*([a-z]+)\s*:\s*(.*?)\s*$/);
     if (kv) meta[kv[1]] = kv[2];
   }
-  return { title: meta.title ?? '', triage: (meta.triage ?? 'required').toLowerCase(), figures: (meta.figures ?? 'required').toLowerCase(), body: source.slice(m[0].length) };
+  return { title: meta.title ?? '', triage: (meta.triage ?? 'required').toLowerCase(), body: source.slice(m[0].length) };
 }
 
 /** 図を拡大してよい上限の倍率。report.css の「図の大きさ」と対になる。 */
@@ -83,7 +83,7 @@ export function sizeFigures(body) {
 
 /** 本文ファイルから、スタイルとスクリプトを埋め込んだ公開用の HTML を組み立てる。 */
 export function assemble(source) {
-  const { title, triage, figures, body: raw } = parseFragment(source);
+  const { title, triage, body: raw } = parseFragment(source);
   const body = sizeFigures(raw);
   // </script> がスクリプトの途中に現れると、そこで要素が閉じてしまう。
   const script = asset('report.js').trim().replace(/<\/script/gi, '<\\/script');
@@ -94,7 +94,7 @@ export function assemble(source) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="report-triage" content="${esc(triage)}">
-${figures === 'none' ? '<meta name="brief-figures" content="none">\n' : ''}<title>${esc(title)}</title>
+<title>${esc(title)}</title>
 <style>
 ${asset('brief.css').trim()}
 ${asset('report.css').trim()}
@@ -118,7 +118,6 @@ export function bodySkeleton({ title, date = new Date() }) {
   return `<!-- html-report
 title: ${title.replace(/--+/g, '-').replace(/\s*\n\s*/g, ' ')}
 triage: required
-figures: required
 -->
 <div class="hero">
   <div class="hero-in">
@@ -136,6 +135,7 @@ figures: required
     <h2>【見本】節の見出し</h2>
     <p class="lead">【見本】この節で言いたいことを一文で書く。</p>
     <figure class="fig">
+      <p class="claim">【見本】この図の結論は、「何がどうだ」の一文で書く</p>
       <!-- 横長の図（fig-wide）は PC 用。スマホでは同じ内容の縦長の図（fig-tall）に切り替わる。 -->
       <svg class="fig-wide" viewBox="0 0 860 132" role="img" aria-label="【見本】図が示す内容を一文で書く">
         <rect class="s-tile" x="10" y="20" width="246" height="92" rx="12"/>
@@ -145,7 +145,7 @@ figures: required
         <text class="on-light" x="429" y="72" font-size="16" font-weight="700" text-anchor="middle">段階は淡→濃</text>
         <path class="s-arrow" d="M570,58 L584,66 L570,74 Z"/>
         <rect class="s-deep" x="602" y="20" width="248" height="92" rx="12"/>
-        <text class="on-deep" x="726" y="72" font-size="16" font-weight="700" text-anchor="middle">主役は濃い面</text>
+        <text class="on-deep" x="726" y="72" font-size="16" font-weight="700" text-anchor="middle">結論だけ濃い面</text>
       </svg>
       <svg class="fig-tall" viewBox="0 0 340 248" role="img" aria-label="【見本】図が示す内容を一文で書く">
         <rect class="s-tile" x="40" y="8" width="260" height="60" rx="12"/>
@@ -155,11 +155,12 @@ figures: required
         <text class="on-light" x="170" y="126" font-size="15" font-weight="700" text-anchor="middle">段階は淡→濃</text>
         <path class="s-arrow" d="M162,154 L178,154 L170,166 Z"/>
         <rect class="s-deep" x="40" y="172" width="260" height="60" rx="12"/>
-        <text class="on-deep" x="170" y="208" font-size="15" font-weight="700" text-anchor="middle">主役は濃い面</text>
+        <text class="on-deep" x="170" y="208" font-size="15" font-weight="700" text-anchor="middle">結論だけ濃い面</text>
       </svg>
-      <figcaption>【見本】図の題</figcaption>
+      <figcaption>【見本】出典、条件、用語の説明。なければこの行を消す</figcaption>
     </figure>
-    <p><span class="sent">【見本】図が何を示し、そこから何が言えるかを二、三文で書く。</span><span class="sent">主役の箱だけを濃く塗り、読み手に届く結論がどこにあるかを一目で分かるようにする。</span><span class="sent">図を置いたあとも文章は消さず、図から言えることをこの段落に書く。</span><span class="sent">一文ごとに span.sent で区切る。</span></p>
+    <p><span class="sent">【見本】図が何を示し、そこから何が言えるかを二、三文で書く。</span><span class="sent">結論が指す 1 か所だけを濃く塗り、読み手がどこを見ればよいかを一目で分かるようにする。</span><span class="sent">図を置いたあとも文章は消さず、図から言えることをこの段落に書く。</span><span class="sent">一文ごとに span.sent で区切る。</span></p>
+    <p class="claim">【見本】この表の結論は、「何がどうだ」の一文で書く</p>
     <div class="table-wrap"><table>
       <thead><tr><th>項目</th><th>内容</th><th>根拠</th></tr></thead>
       <tbody>
@@ -256,6 +257,48 @@ export function newPage(argv) {
   writeFileSync(target, bodySkeleton({ title }));
   console.log(`wrote ${target}`);
   console.log('本文だけのファイルです。スタイルとスクリプトは check と publish の時点で自動で付きます。');
+  return 0;
+}
+
+/**
+ * 読者テスト用のページを組み立てる。図と表だけを番号付きで並べ、本文を取り除く。
+ * 図は結論の一文も隠し、読み手が読み取った結論を claims と比べる。
+ * 表は結論の一文を残し、そのとおりだと表から読み取れるかを尋ねる（表の結論は、隠すと推測するしかない）。
+ */
+export function readerPage(source) {
+  const { title, body } = parseFragment(source);
+  const shown = exhibits(body);
+  const items = shown.map(({ kind, html, claim }, i) => {
+    const bare = html.replace(/<p\b[^>]*\bclass\s*=\s*["'][^"']*\bclaim\b[\s\S]*?<\/p>/gi, '').replace(/\saria-label\s*=\s*("[^"]*"|'[^']*')/gi, '');
+    return `<section><h2>${i + 1}</h2>${kind === '表' ? `<p class="claim">${claim}</p><div class="table-wrap">${bare}</div>` : bare}</section>`;
+  });
+  const html = assemble(`<!-- html-report\ntitle: 読者テスト\ntriage: none\n-->\n<div class="wrap">\n${items.join('\n')}\n</div>\n`);
+  return { title, html, claims: shown.map((e) => e.claim) };
+}
+
+/** 読者テスト用のページを書き出し、突き合わせる結論の一覧を表示する。 */
+export function readerPageCommand(argv) {
+  const { args, force } = parseArgs(argv);
+  const [input, out] = args;
+  if (!input || !out) {
+    console.error('usage: html-report reader-page <本文.html> <out.html> [--force]');
+    return 2;
+  }
+  const target = path.resolve(out);
+  if (existsSync(target) && !force) {
+    console.error(`already exists (pass --force to overwrite): ${target}`);
+    return 1;
+  }
+  const { html, claims } = readerPage(readFileSync(input, 'utf8'));
+  if (!claims.length) {
+    console.log('図と表がないので、読者テストは要らない');
+    return 0;
+  }
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, html);
+  console.log(`wrote ${target}`);
+  console.log('突き合わせる結論（読み手には見せない）:');
+  claims.forEach((claim, i) => console.log(`  ${i + 1}: ${claim || '（結論の一文がない）'}`));
   return 0;
 }
 

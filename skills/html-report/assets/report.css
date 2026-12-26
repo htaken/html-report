@@ -9,6 +9,17 @@
 }
 [hidden]{display:none !important}
 
+/* ── 図の塗り: brief.css の s-1 は背景とほぼ同じ色で、箱や棒が見えないので、1 段ずつ濃くする ── */
+:root[data-brief="light"]{--fig-1:#dff1f6;--fig-2:#c3e8f1;--fig-3:#9bdae8}
+
+/* ── 図と表の面: 背景の輪が透けると、意味のある色に見えるので、透けない面にする ── */
+:root[data-brief="light"] :is(.fig,.table-wrap){background:#f9fdfe;-webkit-backdrop-filter:none;backdrop-filter:none}
+
+/* ── 図と表の結論: 図は figure の先頭、表は table-wrap の直前に置く ── */
+.wrap .claim{margin:0 0 16px;font-size:17px;font-weight:700;line-height:1.55;color:var(--blue-deep)}
+.wrap .claim:has(+.table-wrap){margin:26px 0 10px}
+.wrap .claim+.table-wrap{margin-top:0}
+
 /* ── 前提にした知識: 結論の直後に 1 行で置く ── */
 .premise{font-size:13px;color:var(--mut);margin:12px 0 0;line-height:1.8}
 

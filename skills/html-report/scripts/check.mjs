@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkHtml } from './vendor/check-html.mjs';
-import { checkReport, maskForUpstream } from './check-report.mjs';
+import { checkReport, dropSuperseded, maskForUpstream } from './check-report.mjs';
 import { assemble, isFragment } from './new-page.mjs';
 
 /** 本文ファイルなら組み立て、完成済みの HTML ならそのまま返す。 */
@@ -20,7 +20,7 @@ export function checkSource(source, { baseDir } = {}) {
   }
   const upstream = checkHtml(maskForUpstream(page), { baseDir });
   const mine = checkReport(page);
-  return { ng: [...ng, ...upstream.ng, ...mine.ng], warn: [...upstream.warn, ...mine.warn] };
+  return { ng: [...ng, ...dropSuperseded(upstream.ng), ...mine.ng], warn: [...dropSuperseded(upstream.warn), ...mine.warn] };
 }
 
 export function checkFile(file) {

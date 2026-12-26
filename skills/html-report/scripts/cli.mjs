@@ -4,16 +4,17 @@
 //   html-report check <本文.html> [...]                        公開される形に組み立てて検査する
 //   html-report publish <本文.html> [--project 案件] [--slug 名前] [--open]
 //   html-report build <本文.html> <out.html> [--force]         公開せずに 1 枚の HTML に書き出す
+//   html-report reader-page <本文.html> <out.html> [--force]   読者テスト用に、図と表だけのページを書き出す
 //   html-report sync                                           ローカルにだけあるページを S3 へ送る
 //   html-report where                                          公開先を表示する
 //   html-report inbox [--all] [--json] | inbox done <id>       サイトで送られた判断の返事を読む、取り込み済みにする
 //   html-report wait-reply <ページ> [--timeout 12h]            そのページへの返事が届くまで待つ（背景で動かす）
 import { check } from './check.mjs';
 import { inbox, waitReplyCommand } from './inbox.mjs';
-import { build, newPage } from './new-page.mjs';
+import { build, newPage, readerPageCommand } from './new-page.mjs';
 import { publish, sync, where } from './publish.mjs';
 
-const commands = { 'new-page': newPage, check, publish, build, sync, where, inbox, 'wait-reply': waitReplyCommand };
+const commands = { 'new-page': newPage, check, publish, build, 'reader-page': readerPageCommand, sync, where, inbox, 'wait-reply': waitReplyCommand };
 const [name, ...rest] = process.argv.slice(2);
 const command = commands[name];
 if (!command) {
